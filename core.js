@@ -22,7 +22,7 @@ const SETFIELDS = [
   ["pfCeilOverride","PF ceiling override (₹, blank = automatic)","text"],["pfWagePct","PF wages: % of gross (up to the floor)","number"],
   ["pfEE","PF employee %","number"],["eps","EPS (pension) %","number"],["edli","EDLI %","number"],
   ["esiCeiling","ESI wage ceiling (₹/month)","number"],["esiEE","ESI employee %","number"],["esiER","ESI employer %","number"],
-  ["baseDays","Days in a salary month","number"],["otHoursPerDay","OT: hours per day (monthly staff)","number"],
+  ["baseDays","Days in a salary month (old sheets, OT before Nov 2026)","number"],["otHoursPerDay","OT: hours per day (monthly staff)","number"],
   ["dailyOtDiv","OT: hours per day (daily-rate staff)","number"],["dailyMax","Rates below this are daily rates (₹)","number"],
   ["esiExemptDaily","ESI employee share exempt up to daily wage (₹)","number"],["tol","Allowed difference (₹)","number"],
   ["newJoinerDays","Days before moving to PF & ESI sheet","number"],
@@ -68,6 +68,9 @@ const MONTHS_HI = ["जनवरी","फ़रवरी","मार्च","अ
 function pfCeilingAuto(y,m){ const k=y*100+m; if(k<202609) return 15000; return 25000; }
 function pfCeiling(){ const o = parseFloat(S.pfCeilOverride); return isFinite(o)&&o>0 ? o : pfCeilingAuto(state.y,state.m); }
 function workingDaysAuto(y,m){ const d=new Date(y,m,0).getDate(); let n=0; for(let i=1;i<=d;i++) if(new Date(y,m-1,i).getDay()!==0) n++; return n; }
+/* From November 2026, monthly OT is worked out on the month's working days (salary ÷ working days ÷ 8 per hour); before that on 26 days. */
+const OT_MONTH_FROM = 202611;
+function otDays(e){ return (e.method==="v2" && state.y*100+state.m >= OT_MONTH_FROM && e.monthDays>0) ? e.monthDays : S.baseDays; }
 function workingDays(){ const o=parseFloat(S.workingDaysOverride); return isFinite(o)&&o>0 ? o : workingDaysAuto(state.y,state.m); }
 function fmtDate(d){ if(!d) return ""; return String(d.getDate()).padStart(2,"0")+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+d.getFullYear(); }
 function toDate(v){
@@ -145,6 +148,17 @@ const L = {
   notDed:["{x} not deducted this month","இம்மாதம் {x} பிடிக்கப்படவில்லை","इस माह {x} नहीं काटा गया"],
   computer:["This is a computer-generated payslip.","இது கணினியில் உருவாக்கப்பட்ட சம்பளச் சீட்டு.","यह कंप्यूटर द्वारा बनाई गई वेतन पर्ची है।"],
   empSign:["Employee signature","பணியாளர் கையொப்பம்","कर्मचारी के हस्ताक्षर"], authSign:["Authorised signatory","அங்கீகரிக்கப்பட்ட கையொப்பம்","अधिकृत हस्ताक्षरकर्ता"],
+  disputeT:["Questions or disagreement?","கேள்வி அல்லது முரண்பாடு உள்ளதா?","कोई प्रश्न या असहमति?"],
+  dispute:["If you have any question or disagreement about this payslip, visit the office or email {e} by {d}. If we do not hear from you by then, this payslip will be treated as accepted.",
+    "இந்தச் சம்பளச் சீட்டு குறித்து ஏதேனும் கேள்வி அல்லது முரண்பாடு இருந்தால், {d}-க்குள் அலுவலகத்திற்கு நேரில் வாருங்கள் அல்லது {e} என்ற முகவரிக்கு மின்னஞ்சல் அனுப்புங்கள். அதுவரை உங்களிடமிருந்து தகவல் வராவிட்டால், இந்தச் சம்பளச் சீட்டு ஏற்றுக்கொள்ளப்பட்டதாகக் கருதப்படும்.",
+    "इस वेतन पर्ची के बारे में कोई प्रश्न या असहमति हो तो {d} तक कार्यालय आएँ या {e} पर ईमेल करें। तब तक आपसे कोई सूचना न मिलने पर यह वेतन पर्ची स्वीकृत मानी जाएगी।"],
+  mailHello:["Dear {n},","அன்புள்ள {n},","प्रिय {n},"],
+  mailBody:["Please find attached your payslip for {m}. Net pay: ₹{a}.","{m} மாதத்திற்கான உங்கள் சம்பளச் சீட்டு இணைக்கப்பட்டுள்ளது. நிகர ஊதியம்: ₹{a}.","{m} की आपकी वेतन पर्ची संलग्न है। शुद्ध वेतन: ₹{a}।"],
+  stubTitle:["Office copy · Salary acknowledgement","அலுவலக நகல் · சம்பள ஒப்புகை","कार्यालय प्रति · वेतन पावती"],
+  empCopy:["Employee copy","பணியாளர் நகல்","कर्मचारी प्रति"],
+  cutHere:["Tear here","இங்கே கிழிக்கவும்","यहाँ से फाड़ें"],
+  received:["I have received my salary for {m} in full: ₹{n}.","{m} மாதச் சம்பளம் ₹{n} முழுமையாகப் பெற்றுக்கொண்டேன்.","मैंने {m} का पूरा वेतन ₹{n} प्राप्त कर लिया है।"],
+  dateL:["Date","தேதி","दिनांक"], paidBy:["Paid by (office)","வழங்கியவர் (அலுவலகம்)","भुगतानकर्ता (कार्यालय)"],
   queries:["Questions about this payslip? Email","இந்தச் சீட்டு பற்றி சந்தேகமா? மின்னஞ்சல் அனுப்பவும்:","इस पर्ची के बारे में प्रश्न? ईमेल करें:"]
 };
 const REASONS = {
@@ -172,14 +186,15 @@ const SYN_NO = {
   ot:["OTSALARY","OTWAGES"], net:["NETSALARY"], advance:["ADVANCE","ADVANCEDEDUCTION"], payable:["WAGESPAYABLE","PAYABLEWAGES","NETPAY"] };
 const SYN_OPT = { empId:["EMPID","EMPLOYEEID","EMPCODE","EMPNO","EMPLOYEECODE"], desig:["DESIGNATION","ROLE"], doj:["DATEOFJOINING","DOJ","JOININGDATE","JOINEDON","DATEOFJOININGDDMMYYYY"],
   uan:["UAN","UANNO"], esiNo:["ESINO","ESINUMBER","IPNO","ESIIPNO"], lang:["LANGUAGE","LANG","LANGUAGEENTAHI"], mode:["PAYMENTMODE","MODE","PAIDBY","PAYMENT"],
-  advBal:["ADVANCEBALANCE","ADVBALANCE","BALANCEADVANCE","ADVANCEBALANCEAFTERTHISMONTH"], bonus:["ATTENDANCEBONUS","ATTBONUS","BONUS"] };
+  advBal:["ADVANCEBALANCE","ADVBALANCE","BALANCEADVANCE","ADVANCEBALANCEAFTERTHISMONTH"], bonus:["ATTENDANCEBONUS","ATTBONUS","BONUS"],
+  email:["EMAIL","EMAILID","MAILID","EMAILADDRESS","GMAIL","GMAILID","EMAILIDFORPAYSLIP"] };
 const REQ = { pf:["name","rate","days","basic","esi","pf","advance","payable"], nopf:["name","rate","days","basic","advance","payable"] };
 const PF_HINT = ["ESIC","EPF","ESIEE","EPFEE","EPFWAGES","ESIWAGES","EPSER","EDLI"];
 const KNOWN_IGNORE = ["WAGESAFTERESICPF","NETWAGESBEFOREADVANCE","BASIDA","BASICDA","BASICPLUSDA","DEDUCTION","ESIANDPFCALCULATION","WAGESOTHERS"];
 const FIELD_LABEL = { sno:"S.No", name:"Employee name", rate:"Wage rate", days:"Days worked", otHrs:"OT hours", basic:"Wages for days worked", gross:"Gross wages",
   esi:"ESI deduction", pf:"PF deduction", ot:"OT wages", net:"Net salary", advance:"Advance deduction", payable:"Payable wages", esiWages:"ESI wages",
   esiEEc:"ESI EE", pfWages:"EPF wages", pfEEc:"EPF EE", eps:"EPS (employer)", epfER:"EPF (employer)", edli:"EDLI", empId:"Employee ID", desig:"Designation",
-  doj:"Date of joining", uan:"UAN", monthDays:"Working days in the month", payType:"Fixed salary or OT", esiERc:"ESI ER", esiNo:"ESI number", lang:"Language", mode:"Payment mode", advBal:"Advance balance", bonus:"Attendance bonus" };
+  doj:"Date of joining", uan:"UAN", monthDays:"Working days in the month", payType:"Fixed salary or OT", esiERc:"ESI ER", esiNo:"ESI number", lang:"Language", mode:"Payment mode", advBal:"Advance balance", bonus:"Attendance bonus", email:"Email" };
 const MODE_VALS = ["AC","CASH","BANK","NEFT","UPI","GPAY","CHEQUE","IMPS","ACCOUNT"];
 
 function sheetGrid(ws){
@@ -358,7 +373,7 @@ function evaluate(row, block, ms, ceil){
     e.monthDays = v.monthDays>0 ? v.monthDays : workingDays(); }
   e.monthlyEquiv = e.rateType==="daily" ? e.rate*S.baseDays : e.rate;
   e.basic = (v2 && t==="pf" && block.map.gross!=null) ? v.gross : v.basic;
-  const expOTf = hrs => v2 ? (e.payType==="fixed" ? 0 : e.payType==="daily" ? e.rate/S.dailyOtDiv*hrs : e.rate/S.baseDays/S.otHoursPerDay*hrs)
+  const expOTf = hrs => v2 ? (e.payType==="fixed" ? 0 : e.payType==="daily" ? e.rate/S.dailyOtDiv*hrs : e.rate/otDays(e)/S.otHoursPerDay*hrs)
                            : (e.rateType==="daily" ? e.rate/S.dailyOtDiv*hrs : e.rate/S.baseDays/S.otHoursPerDay*hrs);
   const cOT = constList(f.ot).map(a=>({a, k:"ot"}));
   // values-only sheet: OT that is exactly one bonus above the expected OT is treated as a bonus hidden in OT
@@ -418,7 +433,11 @@ function evaluate(row, block, ms, ceil){
     const expGross = e.payType==="daily" ? Math.round(e.rate*e.days) : (e.monthDays>0 ? Math.round(e.rate/e.monthDays*e.days) : 0);
     if(e.rate>0 && Math.abs(expGross - e.basic) > tol) flag("warn",`Gross wages are ${fmt2(e.basic)} in the sheet; expected ${fmt0(expGross)} (${e.payType==="daily"? `₹${numfmt(e.rate)} × ${numfmt(e.days)} days` : `₹${numfmt(e.rate)} ÷ ${numfmt(e.monthDays)} working days × ${numfmt(e.days)} days present`}, rounded).`);
     if(e.payType==="fixed"){ if(e.otHrs>0 || Math.abs(e.ot)>tol) flag("warn",`Fixed salary staff don't get OT, but ${e.otHrs?numfmt(e.otHrs)+" OT hours":""}${e.otHrs&&Math.abs(e.ot)>tol?" and ":""}${Math.abs(e.ot)>tol?fmt2(e.ot)+" OT wages":""} ${e.otHrs&&Math.abs(e.ot)>tol?"are":"is"} entered. Change the pay type to OT, or clear the OT.`); }
-    else { const xo = expOTf(e.otHrs); if(e.rate>0 && Math.abs(xo - e.ot) > tol) flag("warn",`OT wages are ${fmt2(e.ot)}; expected ${fmt2(xo)} for ${numfmt(e.otHrs)} hrs (${e.payType==="daily"? `daily rate ÷ ${S.dailyOtDiv} hrs` : `salary ÷ ${S.baseDays} ÷ ${S.otHoursPerDay} hrs`}).`); }
+    else { const xo = expOTf(e.otHrs); const od = otDays(e);
+      if(e.rate>0 && Math.abs(xo - e.ot) > tol){
+        const old26 = e.payType!=="daily" && od!==S.baseDays && Math.abs(e.rate/S.baseDays/S.otHoursPerDay*e.otHrs - e.ot) <= tol;
+        if(old26) flag("warn",`This sheet works out OT on ${S.baseDays} days (${fmt2(e.ot)}). From November 2026 OT uses the month's working days (${numfmt(od)}): expected ${fmt2(xo)} for ${numfmt(e.otHrs)} hrs. Please use the new payroll template.`);
+        else flag("warn",`OT wages are ${fmt2(e.ot)}; expected ${fmt2(xo)} for ${numfmt(e.otHrs)} hrs (${e.payType==="daily"? `daily rate ÷ ${S.dailyOtDiv} hrs` : `salary ÷ ${numfmt(od)} working days ÷ ${S.otHoursPerDay} hrs`}).`); } }
   }
   const expBasic = e.rateType==="daily" ? e.rate*e.days : e.rate/S.baseDays*e.days;
   if(!v2 && e.rate>0 && Math.abs(expBasic - e.basic) > tol) flag("warn",`Wages for days worked are ${fmt2(e.basic)} in the sheet; expected ${fmt2(expBasic)} (${e.rateType==="daily"? `₹${numfmt(e.rate)} × ${numfmt(e.days)} days` : `₹${numfmt(e.rate)} ÷ ${S.baseDays} × ${numfmt(e.days)} days`}).`);
@@ -561,10 +580,18 @@ function statusOf(e){
 const included = e => { const s=state.session[e.key]||{}; return s.include!=null? s.include : e.defaultInclude; };
 
 /* ================= Payslip ================= */
+/* "₹26,000 ÷ 25 ÷ 8 × 20 hrs" under the OT line, shown only when it matches the OT in the sheet. */
+function otWorking(e){
+  if(!e.otHrs) return "";
+  const daily = e.payType==="daily" || e.rateType==="daily";
+  const calc = daily ? e.rate/S.dailyOtDiv*e.otHrs : e.rate/otDays(e)/S.otHoursPerDay*e.otHrs;
+  if(!(e.rate>0) || Math.abs(calc - e.ot) > (+S.tol||1)) return `${numfmt(e.otHrs)} hrs`;
+  return daily ? `₹${numfmt(e.rate)} ÷ ${S.dailyOtDiv} × ${numfmt(e.otHrs)} hrs` : `₹${numfmt(e.rate)} ÷ ${numfmt(otDays(e))} ÷ ${S.otHoursPerDay} × ${numfmt(e.otHrs)} hrs`;
+}
 function slipLines(e){
   const earn=[], ded=[];
   earn.push({k:"basic", a:rnd(e.basic), x: e.rateType==="daily"? `${numfmt(e.days)} × ₹${numfmt(e.rate)}` : `₹${numfmt(e.rate)} ÷ ${e.method==="v2"? numfmt(e.monthDays) : S.baseDays} × ${numfmt(e.days)}`});
-  if(Math.abs(e.ot)>0.004 || (e.otHrs && e.payType!=="fixed")) earn.push({k:"ot", a:rnd(e.ot), x: e.otHrs? `${numfmt(e.otHrs)} hrs` : ""});
+  if(Math.abs(e.ot)>0.004 || (e.otHrs && e.payType!=="fixed")) earn.push({k:"ot", a:rnd(e.ot), x: otWorking(e)});
   if(e.bonus>0) earn.push({k:"bonus", a:rnd(e.bonus)});
   e.extras.filter(x=>x.kind==="earn").forEach(x=>earn.push({k:"txt", t:x.label, a:rnd(x.amt)}));
   if(e.addOther>0) earn.push({k:"txt", t:e.addReason||"Other addition", a:rnd(e.addOther)});
@@ -581,7 +608,8 @@ function slipLines(e){
   te = sum(earn.map(x=>x.a)); td = sum(ded.map(x=>x.a));
   return {earn, ded, te, td, net};
 }
-function slipHTML(e, langOverride){
+function slipHTML(e, langOverride, opt){
+  opt = opt || {};
   const lang = langOverride || e.lang || "en";
   const co = COMPANIES[state.company];
   const ln = slipLines(e);
@@ -651,13 +679,40 @@ function slipHTML(e, langOverride){
       <div class="w"><span class="k">${esc(L.inWords[0])}:</span> <b>${esc(wordsEN(ln.net))}</b>${wordsRg?`<span class="rg"><span class="k">${esc(L.inWords[LI[lang]])}:</span> <b>${esc(wordsRg)}</b></span>`:""}</div></div>
     ${advBal}${note}${er}
     <div class="grow"></div>
-    <div class="sig"><div><div class="above">&nbsp;</div><div class="s">${lab("empSign",lang)}</div></div><div><div class="above r">For ${esc(co.name)}</div><div class="s r">${lab("authSign",lang)}</div></div></div>
-    <div class="ft"><span>${esc(L.computer[0])}${lang!=="en"?"<br>"+esc(L.computer[LI[lang]]):""}</span><span style="text-align:right">${q}</span></div>
+    <div class="sig"><div class="ft"><span>${esc(L.computer[0])}${lang!=="en"?"<br>"+esc(L.computer[LI[lang]]):""}</span>${q?`<span>${q}</span>`:""}</div><div><div class="above r">For ${esc(co.name)}</div><div class="s r">${lab("authSign",lang)}</div></div></div>
+    ${opt.mode==="email" ? disputeHTML(lang, opt) : stubHTML(e, lang, co, ln, monthEn, monthRg)}
   </div>`;
 }
 
-function slipOverflows(el){ const last = el.querySelector(".ft"); return el.scrollHeight > el.clientHeight + 1 || (last && last.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 1123 - 20); }
-function fitSlip(el){ if(slipOverflows(el)) el.classList.add("compact"); if(slipOverflows(el)) el.classList.add("compact2"); return !slipOverflows(el); }
+/* Emailed payslips: no tear-off; instead the dispute clause with its deadline. */
+function fmtDateLang(d, lang){ const m=d.getMonth(); const day=d.getDate(), y=d.getFullYear();
+  return lang==="ta" ? `${day} ${MONTHS_TA[m]} ${y}` : lang==="hi" ? `${day} ${MONTHS_HI[m]} ${y}` : `${day} ${MONTHS[m]} ${y}`; }
+/* Sent on day D → reply by D+2 (the 2 days start the next day); a Sunday deadline moves to Monday. */
+function disputeDeadline(sent){ const d = new Date(sent); d.setHours(12,0,0,0); d.setDate(d.getDate()+2); if(d.getDay()===0) d.setDate(d.getDate()+1); return d; }
+function disputeText(i, lang, email, deadline){ return L.dispute[i].replace("{e}", email).replace("{d}", fmtDateLang(deadline, i===0?"en":lang)); }
+function disputeHTML(lang, opt){
+  const co = COMPANIES[state.company]; const em = opt.disputeEmail || co.email || ""; const dl = opt.deadline || disputeDeadline(new Date());
+  return `<div class="dispute"><div class="dt">${esc(L.disputeT[0])}${lang!=="en"?` · ${esc(L.disputeT[LI[lang]])}`:""}</div>
+    <div>${esc(disputeText(0, lang, em, dl)).replace(esc(em), `<b>${esc(em)}</b>`)}</div>
+    ${lang!=="en"?`<div class="rg">${esc(disputeText(LI[lang], lang, em, dl)).replace(esc(em), `<b>${esc(em)}</b>`)}</div>`:""}</div>`;
+}
+/* Tear-off office copy at the foot of every payslip: the employee signs it and the office keeps it. */
+function stubHTML(e, lang, co, ln, monthEn, monthRg){
+  const rec = (i, m) => L.received[i].replace("{m}", m).replace("{n}", amt0(ln.net));
+  const f = [[lab("name",lang), esc(e.name)]];
+  if(e.empId!=null) f.push([lab("empId",lang), esc(e.empId)]);
+  f.push([labTxt(L.period[0], lang!=="en"? L.period[LI[lang]]:"", lang), esc(monthEn)], [lab("days",lang), esc(numfmt(e.days))], [labTxt(L.net[0], lang!=="en"? L.net[LI[lang]]:"", lang), `<b>₹${amt0(ln.net)}</b>`]);
+  if(e.mode) f.push([lab("mode",lang), esc(tr(e.mode,"en"))]);
+  return `<div class="cut"><span>✂ ${esc(L.cutHere[0])}${lang!=="en"?" · "+esc(L.cutHere[LI[lang]]):""} &nbsp;—&nbsp; ${esc(L.empCopy[0])} ↑ · ${esc(L.stubTitle[0].split(" · ")[0])} ↓</span></div>
+    <div class="stub">
+      <div class="sh"><span class="st">${esc(co.legal||co.name)}</span><span class="sl">${esc(L.stubTitle[0])}${lang!=="en"?`<span class="rg">${esc(L.stubTitle[LI[lang]])}</span>`:""}</span></div>
+      <div class="sf">${f.map(([k,v])=>`<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}</div>
+      <div class="sd"><b>${esc(rec(0, monthEn))}</b>${lang!=="en"?`<span class="rg">${esc(rec(LI[lang], monthRg||monthEn))}</span>`:""}</div>
+      <div class="ss"><div class="s">${lab("empSign",lang)}</div><div class="s">${lab("dateL",lang)}</div><div class="s">${lab("paidBy",lang)}</div></div>
+    </div>`;
+}
+function slipOverflows(el){ const last = el.querySelector(".stub") || el.querySelector(".ft"); return el.scrollHeight > el.clientHeight + 1 || (last && last.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 1123 - 20); }
+function fitSlip(el){ for(const c of ["compact","compact2","compact3"]) if(slipOverflows(el)) el.classList.add(c); return !slipOverflows(el); }
 
 /* ================= Rendering: setup ================= */
 function renderSetup(){
@@ -855,6 +910,21 @@ async function fontsReady(){ try{ await Promise.all([
   document.fonts.load('400 12px "Noto Sans Devanagari"',"हिन्दी"), document.fonts.load('700 12px "Noto Sans Devanagari"',"हिन्दी"),
   document.fonts.load('800 20px "Archivo"',"PAYSLIP") ]); await document.fonts.ready; }catch(e){} }
 function fileSafe(s){ return String(s).toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_|_$/g,""); }
+/* One payslip → JPEG image + single-page PDF bytes. opt.slip is passed to slipHTML (mode "email" = no tear-off, with dispute clause). */
+async function makeOnePdf(e, opt){
+  opt = opt||{}; const scale = opt.scale||2, q = opt.quality||0.9;
+  if(!window.html2canvas || !window.jspdf) throw new Error("The PDF tools did not load. Check the internet connection and reload the page.");
+  const { jsPDF } = window.jspdf; const stage = $("#stage");
+  stage.innerHTML = slipHTML(e, null, opt.slip);
+  const imgs = stage.querySelectorAll("img"); await Promise.all([...imgs].map(im=> im.complete? 0 : new Promise(r=>{ im.onload=im.onerror=r; })));
+  fitSlip(stage.firstElementChild);
+  const canvas = await html2canvas(stage.firstElementChild, {scale, backgroundColor:"#ffffff", logging:false, useCORS:true, width:794, height:1123, windowWidth:900});
+  const jpg = canvas.toDataURL("image/jpeg", q); stage.innerHTML = "";
+  const one = new jsPDF({unit:"mm", format:"a4", compress:true});
+  one.setProperties({title:`Payslip ${e.name} ${MONTHS[state.m-1]} ${state.y}`, author:COMPANIES[state.company].name});
+  one.addImage(jpg, "JPEG", 0, 0, 210, 297);
+  return { jpg, bytes: one.output("arraybuffer") };
+}
 async function makePdfs(list, opt){
   opt = opt||{}; const scale = opt.scale||2, q = opt.quality||0.9;
   if(!window.html2canvas || !window.jspdf || !window.JSZip) throw new Error("The PDF tools did not load. Check the internet connection and reload the page.");
@@ -866,17 +936,10 @@ async function makePdfs(list, opt){
   const stage = $("#stage");
   for(let i=0;i<list.length;i++){
     const e = list[i]; if(opt.onStep) opt.onStep(i, e);
-    stage.innerHTML = slipHTML(e);
-    const imgs = stage.querySelectorAll("img"); await Promise.all([...imgs].map(im=> im.complete? 0 : new Promise(r=>{ im.onload=im.onerror=r; })));
-    fitSlip(stage.firstElementChild);
-    const canvas = await html2canvas(stage.firstElementChild, {scale, backgroundColor:"#ffffff", logging:false, useCORS:true, width:794, height:1123, windowWidth:900});
-    const jpg = canvas.toDataURL("image/jpeg", q);
-    const one = new jsPDF({unit:"mm", format:"a4", compress:true});
-    one.setProperties({title:`Payslip ${e.name} ${MONTHS[state.m-1]} ${state.y}`, author:COMPANIES[state.company].name});
-    one.addImage(jpg, "JPEG", 0, 0, 210, 297);
+    const { jpg, bytes } = await makeOnePdf(e, opt);
     if(i>0) all.addPage();
     all.addImage(jpg, "JPEG", 0, 0, 210, 297);
-    zip.file(`${tag}_${String(i+1).padStart(2,"0")}_${fileSafe(e.name)}.pdf`, one.output("arraybuffer"));
+    zip.file(`${tag}_${String(i+1).padStart(2,"0")}_${fileSafe(e.name)}.pdf`, bytes);
     await new Promise(r=>setTimeout(r,0));
   }
   stage.innerHTML = "";
@@ -902,8 +965,8 @@ function empFromSnap(o){ const e=Object.assign({}, o); e.doj = o.doj? new Date(o
 /* ================= Template ================= */
 async function downloadTemplate(){
   const m = state.parsed.master || {};
-  const rows = [["NAME","GROUP","EMP ID","DESIGNATION","DATE OF JOINING (DD-MM-YYYY)","UAN","ESI NO","LANGUAGE (EN / TA / HI)","ADVANCE BALANCE (after this month)"]];
-  state.emps.forEach(e=>{ const x=m[norm(e.name)]||{}; rows.push([e.name, e.group==="pf"?"PF & ESI":"Without PF/ESI", x.empId??e.empId??"", x.desig??e.desig??"", e.doj? fmtDate(e.doj) : "", x.uan??e.uan??"", x.esiNo??e.esiNo??"", (e.lang||"en").toUpperCase(), x.advBal??""]); });
+  const rows = [["NAME","GROUP","EMP ID","DESIGNATION","DATE OF JOINING (DD-MM-YYYY)","UAN","ESI NO","LANGUAGE (EN / TA / HI)","ADVANCE BALANCE (after this month)","EMAIL"]];
+  state.emps.forEach(e=>{ const x=m[norm(e.name)]||{}; rows.push([e.name, e.group==="pf"?"PF & ESI":"Without PF/ESI", x.empId??e.empId??"", x.desig??e.desig??"", e.doj? fmtDate(e.doj) : "", x.uan??e.uan??"", x.esiNo??e.esiNo??"", (e.lang||"en").toUpperCase(), x.advBal??"", x.email??""]); });
   const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"]=[{wch:24},{wch:16},{wch:10},{wch:18},{wch:18},{wch:15},{wch:14},{wch:14},{wch:18}];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "EMPLOYEE DETAILS");
   const out = XLSX.write(wb, {bookType:"xlsx", type:"array"});

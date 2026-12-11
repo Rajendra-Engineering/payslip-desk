@@ -9,7 +9,7 @@ const KEEP_MONTHS = 12;
 
 let DB = null;                 // data adapter (Firebase or in-memory mock for local testing)
 const me = { email:"", name:"", role:"" };   // role: main | owner | manager
-const cache = { masters:{}, monthDoc:null, ctxKey:"", mailer:{}, users:[], months:[], logs:[] };
+const cache = { masters:{}, monthDoc:null, ctxKey:"", mailer:{}, users:[], months:[], logs:[], payMail:{}, pending:[] };
 const ui = { tab:"payslips", finalAsk:false, recBusy:null, recMsg:"", archive:null, peopleMsg:"", coMsg:"" };
 
 const H = window.PSD_HOOKS;
@@ -64,7 +64,7 @@ function mockAdapter(kind){
       if(["employees","prefs","colmap"].includes(s[2])) return true;
       if(s[2]==="months"){
         const mp = s.slice(0,4).join("/"); const cur = W[mp];
-        if(s.length===4){ if(op==="del") return owner(); if(!cur) return true; return owner() || cur.status!=="final"; }
+        if(s.length===4){ if(op==="del") return owner(); if(!cur) return true; if(owner() || cur.status!=="final") return true; return !!d && Object.keys(d).every(k=>["mailReq","mailPending"].includes(k)); }
         if(op==="del") return owner(); return owner() || !cur || cur.status!=="final";
       }
     }
@@ -97,8 +97,10 @@ H.onMo = (k, v) => { const [co, ym, n] = k.split(":"); if(cache.monthDoc && cach
 H.onColmap = (co, map) => { DB.set(`companies/${co}/colmap/map`, { map: map||{} }, false).catch(fail("Could not save the column choice")); };
 H.onMaster = (map) => {
   const co = state.company; const ops = [];
-  Object.entries(map).forEach(([n, o]) => { const d = {}; for(const k in o){ const v=o[k]; d[k] = v instanceof Date ? v.toISOString() : (v==null ? null : v); } ops.push({ p:`companies/${co}/employees/${n}`, d }); });
-  cache.masters[co] = Object.assign({}, cache.masters[co]||{}, map);
+  Object.entries(map).forEach(([n, o]) => { const d = {}; for(const k in o){ const v=o[k]; if(k==="email" && (v==null || String(v).trim()==="")) continue; d[k] = v instanceof Date ? v.toISOString() : (v==null ? null : (k==="email"? String(v).trim().toLowerCase() : v)); } ops.push({ p:`companies/${co}/employees/${n}`, d }); });
+  const mm = Object.assign({}, cache.masters[co]||{});
+  Object.entries(map).forEach(([n, o]) => { const keep = mm[n] && mm[n].email; mm[n] = Object.assign({}, mm[n]||{}, o); if((o.email==null || String(o.email).trim()==="") && keep) mm[n].email = keep; else if(o.email) mm[n].email = String(o.email).trim().toLowerCase(); });
+  cache.masters[co] = mm;
   state.parsed.master = cache.masters[co];
   DB.batch(ops).then(()=>{ toast(`Saved details of ${ops.length} employees for everyone.`); state.files.master = `Saved details · ${Object.keys(cache.masters[co]).length} employees`; renderFiles(); }).catch(fail("Could not save employee details"));
 };
@@ -110,7 +112,7 @@ H.onSalaryLoaded = () => { if(state.example) return; const ym=curYm(), co=state.
     DB.set(`companies/${co}/months/${ym}`, { status:"open", lock:{ by:me.email, name:me.name, at:new Date().toISOString() } }).catch(()=>{}); }, 0); };
 H.monthGate = () => {
   const md = cache.monthDoc; const co = COMPANIES[state.company].name; const ml = `${MONTHS[state.m-1]} ${state.y}`;
-  if(md && md.status==="final") return { block:true, html:`<div class="notice info" style="margin-bottom:12px"><b>${esc(ml)} is Final for ${esc(co)}.</b> Marked Final by ${esc(md.finalByName||md.finalBy||"")} on ${esc(when(md.finalAt))}. To get the payslips again, use <button class="link" type="button" data-act="goRecords">Records → Re-make</button>${isOwner()? ", or reopen the month there to make changes":". To change anything, ask an owner to reopen the month"}.</div>` };
+  if(md && md.status==="final") return { block:true, html:`<div class="notice info" style="margin-bottom:12px"><b>${esc(ml)} is Final for ${esc(co)}.</b> Marked Final by ${esc(md.finalByName||md.finalBy||"")} on ${esc(when(md.finalAt))}. To email the payslips to employees, or get them again, go to <button class="link" type="button" data-act="goRecords">Records</button>${isOwner()? ", or reopen the month there to make changes":". To change anything, ask an owner to reopen the month"}.</div>` };
   if(md && md.lock && md.lock.by!==me.email && (Date.now()-new Date(md.lock.at).getTime()) < 3*3600e3) return { block:false, html:`<div class="notice warn" style="margin-bottom:12px"><b>${esc(md.lock.name||md.lock.by)}</b> started ${esc(ml)} for ${esc(co)} at ${esc(when(md.lock.at))}. Check with them before making payslips, so the work isn't done twice.</div>` };
   return { block:false, html:"" };
 };
@@ -118,7 +120,7 @@ H.genExtra = () => {
   const g = state.gen; if(!g || g.busy || g.error) return "";
   const md = cache.monthDoc; if(md && md.status==="final") return "";
   const ml = `${MONTHS[state.m-1]} ${state.y}`;
-  if(!ui.finalAsk) return `<div class="finalbox"><div><b>Payslips are correct and handed out?</b><div class="hint">The figures are saved, so these payslips can be made again from Records. Mark ${esc(ml)} as Final to lock the month against changes; Final months are kept for ${KEEP_MONTHS} months.</div></div><button class="btn" type="button" data-act="finalAsk">Mark ${esc(ml)} as Final</button></div>`;
+  if(!ui.finalAsk) return `<div class="finalbox"><div><b>Payslips are correct?</b><div class="hint">The figures are saved, so these payslips can be made again from Records. Mark ${esc(ml)} as Final to lock the month; then email the payslips to employees from Records → Email payslips. Final months are kept for ${KEEP_MONTHS} months.</div></div><button class="btn" type="button" data-act="finalAsk">Mark ${esc(ml)} as Final</button></div>`;
   return `<div class="finalbox ask"><div><b>Lock ${esc(ml)} for ${esc(COMPANIES[state.company].name)}?</b><div class="hint">${state.emps.filter(included).length} payslips will be saved. After this only an owner can reopen the month.</div></div><div class="row"><button class="btn primary" type="button" data-act="finalDo">Yes, mark Final</button><button class="btn" type="button" data-act="finalCancel">Cancel</button></div></div>`;
 };
 /* Saves every payslip's figures under the month, tagged with this run, so Records → Re-make works for Open and Final months alike.
@@ -162,6 +164,7 @@ async function loadShared(){
     const fields = ["name","legal","addr","phone","email","gstin","pfCode","esiCode"];
     if(d) fields.forEach(f=>{ if(d[f]!==undefined) COMPANIES[co][f]=d[f]; });
     else if(isOwner()){ const o={}; fields.forEach(f=>o[f]=COMPANIES[co][f]); await DB.set(`companies/${co}`, o); }
+    cache.payMail[co] = (d && d.payMail) || {};
     (await DB.list(`companies/${co}/prefs`)).forEach(p => { const {id, ...v} = p; state.over[`${co}:${id}`] = v; });
     const cm = await DB.get(`companies/${co}/colmap/map`); if(cm && cm.map) state.colmap[co] = cm.map;
     const emps = await DB.list(`companies/${co}/employees`); const m = {};
@@ -174,7 +177,8 @@ function renderTabs(){
   // Managers only see Payslips and Records; People and Company details (incl. the archive email) are for owners.
   const tabs = [["payslips","Payslips"],["records","Records"]].concat(isOwner()? [["people","People"],["company","Company details"]] : []);
   if(!tabs.some(([k])=>k===ui.tab)) ui.tab = "payslips";
-  $("#tabs").innerHTML = tabs.map(([k,t])=>`<button type="button" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab===k}">${t}</button>`).join("");
+  const badge = k => k==="records" && isOwner() && cache.pending.length ? ` <span class="pill act" title="Waiting for your approval">${cache.pending.length}</span>` : "";
+  $("#tabs").innerHTML = tabs.map(([k,t])=>`<button type="button" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab===k}">${t}${badge(k)}</button>`).join("");
   ["payslips","records","people","company"].forEach(k => $("#tab-"+k).hidden = ui.tab!==k);
   $("#who").innerHTML = `<span class="role ${me.role}">${me.role==="main"?"Main owner":me.role==="owner"?"Owner":"Manager"}</span><span class="em">${esc(me.email)}</span><button class="btn sm" type="button" data-act="signOut">Sign out</button>`;
 }
@@ -187,7 +191,9 @@ async function loadRecords(){
   try{
     cache.months = (await DB.list(`companies/${co}/months`)).sort((a,b)=> a.id<b.id?1:-1);
     cache.logs = (await DB.list("logs", { where:["co","==",co] })).sort((a,b)=> a.at<b.at?1:-1).slice(0,40);
+    if(isOwner()) await loadPending();
   }catch(e){ fail("Could not load records")(e); cache.months=[]; cache.logs=[]; }
+  if(ui.mail && ui.mail.co===co && !cache.months.some(m=>m.id===ui.mail.ym)) ui.mail = null;
   renderRecords();
 }
 function renderRecords(){
@@ -200,17 +206,19 @@ function renderRecords(){
     const busy = ui.recBusy && ui.recBusy.ym===m.id;
     const acts = [];
     if(canRemake(m)) acts.push(`<button class="btn sm" type="button" data-act="remake" data-ym="${m.id}" ${ui.recBusy?"disabled":""}>Re-make payslips</button>`);
+    if(m.status==="final") acts.push(`<button class="btn sm${m.mailPending&&isOwner()?" primary":""}" type="button" data-act="mailOpen" data-ym="${m.id}" ${ui.recBusy?"disabled":""}>Email payslips${mailSummary(m)}</button>`);
     if(m.status==="final" && isOwner()) acts.push(`<button class="btn sm" type="button" data-act="reopen" data-ym="${m.id}" ${ui.recBusy?"disabled":""}>Reopen</button>`);
     if(m.status==="final" && isOwner()) acts.push(`<button class="btn sm${monthAgeDue(m.id)?" primary":""}" type="button" data-act="archive" data-ym="${m.id}" ${ui.recBusy?"disabled":""}>Archive${monthAgeDue(m.id)?" (due)":""}</button>`);
     return `<tr><td><b>${esc(ymLabel(m.id))}</b>${monthAgeDue(m.id)&&m.status==="final"?`<br><span class="hint">Older than ${KEEP_MONTHS} months</span>`:""}</td><td>${st}</td><td>${made}</td><td>${fin}</td><td><div class="row" style="gap:6px">${acts.join("")}</div>${busy?`<div class="hint" style="margin-top:6px">${esc(ui.recBusy.msg||"")}</div>`:""}</td></tr>`;
   }).join("");
-  const arch = ui.archive && ui.archive.co===co ? archiveBox() : "";
+  const arch = (ui.archive && ui.archive.co===co ? archiveBox() : "") + (ui.mail && ui.mail.co===co ? mailBox() : "");
+  const pend = isOwner() ? cache.pending.map(p=>`<div class="notice warn" style="margin-bottom:12px"><b>${esc(p.req.name||p.req.by)}</b> asked to email the ${esc(ymLabel(p.ym))} payslips of ${esc(COMPANIES[p.co].name)} to ${esc(p.req.count)} employee${p.req.count==1?"":"s"} (${esc(when(p.req.at))}). <button class="btn sm primary" type="button" data-act="mailOpen" data-co="${p.co}" data-ym="${p.ym}">Review and approve</button></div>`).join("") : "";
   const remade = ui.remade && ui.remade.co===co ? `<div class="finalbox"><div><b>${esc(ymLabel(ui.remade.ym))}: ${ui.remade.count} payslips made again from the saved records.</b></div><div class="row"><button class="btn primary" type="button" data-act="saveRemakeZip">Save payslips (.zip)</button><button class="btn" type="button" data-act="saveRemakeAll">Save print file (one PDF)</button></div></div>` : "";
-  const logs = cache.logs.map(l=>`<tr><td>${esc(when(l.at))}</td><td>${esc(l.name||l.by)}</td><td>${esc({made:"Made payslips",final:"Marked Final",reopen:"Reopened",archived:"Archived and deleted",remade:"Re-made payslips"}[l.action]||l.action)}</td><td>${esc(l.month?ymLabel(l.month):"")}</td><td class="n">${l.count!=null?esc(l.count):""}</td><td class="n">${l.total!=null?"₹"+Number(l.total).toLocaleString("en-IN"):""}</td></tr>`).join("");
+  const logs = cache.logs.map(l=>`<tr><td>${esc(when(l.at))}</td><td>${esc(l.name||l.by)}</td><td>${esc({made:"Made payslips",final:"Marked Final",reopen:"Reopened",archived:"Archived and deleted",remade:"Re-made payslips",emailed:"Emailed payslips",mailRequest:"Asked to email payslips",mailRejected:"Rejected emailing",mailTest:"Sent test emails"}[l.action]||l.action)}</td><td>${esc(l.month?ymLabel(l.month):"")}</td><td class="n">${l.count!=null?esc(l.count):""}</td><td class="n">${l.total!=null?"₹"+Number(l.total).toLocaleString("en-IN"):""}</td></tr>`).join("");
   $("#recBody").innerHTML = `
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">${coSeg()}<span class="hint">Final months are kept for ${KEEP_MONTHS} months, then archived by email and deleted.</span></div>
     ${due.length && isOwner()? `<div class="notice warn" style="margin-bottom:12px"><b>${due.length} month${due.length>1?"s are":" is"} older than ${KEEP_MONTHS} months:</b> ${due.map(m=>esc(ymLabel(m.id))).join(", ")}. Archive ${due.length>1?"them":"it"} to ${esc(archiveTo())} and delete from the tool.</div>`:""}
-    ${ui.recMsg? `<div class="notice info" style="margin-bottom:12px">${ui.recMsg}</div>`:""}
+    ${pend}${ui.recMsg? `<div class="notice info" style="margin-bottom:12px">${ui.recMsg}</div>`:""}
     ${remade}${arch}
     <div class="tablewrap"><table class="rev"><thead><tr><th>Month</th><th>Status</th><th>Payslips made</th><th>Final / started</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="hint" style="padding:16px">No months yet for ${esc(COMPANIES[co].name)}. Months appear here once a salary sheet is uploaded.</td></tr>`}</tbody></table></div>
     <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h3 style="margin:0;font-family:var(--f-display);font-stretch:80%">Activity log</h3>${isOwner() && cache.logs.length? `<button class="btn sm" type="button" data-act="clearLog" ${ui.recBusy?"disabled":""}>${ui.clearLogAsk?"Click again to clear the log of both companies":"Clear activity log"}</button>`:""}</div>
@@ -280,6 +288,14 @@ function renderCompany(){
   $("#companyBody").innerHTML = Object.entries(COMPANIES).map(([k,c])=>`<form class="panel coform" data-co-form="${k}" style="margin-bottom:14px"><h3 style="margin:0 0 10px;font-family:var(--f-display);font-stretch:80%">${esc(c.name)}</h3>
     <div class="setgrid">${CO_FIELDS.map(([f,l])=>`<div class="field"${f==="addr"?' style="grid-column:1/-1"':""}><label for="co_${k}_${f}">${esc(l)}</label><input type="text" id="co_${k}_${f}" name="${f}" value="${esc(c[f]||"")}" ${dis}></div>`).join("")}</div>
     ${isOwner()? `<button class="btn primary sm" type="submit" style="margin-top:10px">Save ${esc(c.name)}</button>`:""}</form>`).join("") +
+  Object.entries(COMPANIES).map(([k,c])=>{ const p = payCfg(k); return `<form class="panel" data-pm-form="${k}" style="margin-bottom:14px"><h3 style="margin:0 0 6px;font-family:var(--f-display);font-stretch:80%">Payslip email · ${esc(c.name)}</h3>
+    <p class="hint" style="margin:0 0 10px">Payslips are emailed from the Gmail where ${esc(c.name)}'s mailer script is installed (README, step 7). To send from a different Gmail later, install the script there and paste its new URL. The other fields can be changed any time.</p>
+    <div class="setgrid"><div class="field" style="grid-column:1/-1"><label for="pm_${k}_url">Mailer script web app URL</label><input type="text" id="pm_${k}_url" name="url" value="${esc(p.url||"")}" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div class="field"><label for="pm_${k}_token">Secret word</label><input type="text" id="pm_${k}_token" name="token" value="${esc(payToken(k))}"></div>
+    <div class="field"><label for="pm_${k}_name">Sender name</label><input type="text" id="pm_${k}_name" name="name" value="${esc(p.name)}"></div>
+    <div class="field"><label for="pm_${k}_replyTo">Replies go to</label><input type="text" id="pm_${k}_replyTo" name="replyTo" value="${esc(p.replyTo)}"></div>
+    <div class="field"><label for="pm_${k}_dispute">Email for questions (in the 2-day clause)</label><input type="text" id="pm_${k}_dispute" name="dispute" value="${esc(p.dispute)}"></div></div>
+    <div class="row" style="margin-top:10px"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-act="pmTest" data-co="${k}" ${p.url&&payToken(k)?"":"disabled"}>Send a test email to ${esc(p.replyTo||"the reply address")}</button></div></form>`; }).join("") +
   `<form class="panel" id="mailerForm"><h3 style="margin:0 0 6px;font-family:var(--f-display);font-stretch:80%">Archive email (Google Apps Script)</h3>
     <p class="hint" style="margin:0 0 10px">Archives of both companies are emailed through a small Apps Script. Set it up once using the README, then paste its web app URL and the secret word here. You can change the address any time.</p>
     <div class="setgrid"><div class="field" style="grid-column:1/-1"><label for="mailTo">Send archives to</label><input type="text" id="mailTo" value="${esc(archiveTo())}" ${dis} placeholder="name@gmail.com"></div>
@@ -290,10 +306,127 @@ function renderCompany(){
 }
 async function sendMail(to, subject, body, files){
   const payload = { token:cache.mailer.token||"", to, subject, body, files: await Promise.all(files.map(async f=>({ name:f.name, mime:f.blob.type||"application/octet-stream", b64: await blobB64(f.blob) }))) };
-  const r = await fetch(cache.mailer.url, { method:"POST", body: JSON.stringify(payload) });
+  return callMailer(cache.mailer.url, payload);
+}
+async function callMailer(url, payload){
+  const r = await fetch(url, { method:"POST", body: JSON.stringify(payload) });
   const t = await r.text(); let j; try{ j = JSON.parse(t); }catch(e){ throw new Error("The mail script did not answer properly. Check the URL and that it is deployed for 'Anyone'."); }
   if(!j.ok) throw new Error(j.error || "Mail script refused the request.");
   return j;
+}
+
+/* ---------------- Emailing payslips to employees ---------------- */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const payCfg = co => { const c = COMPANIES[co]; const p = cache.payMail[co] || {};
+  return { url:p.url||"", name:p.name || `${c.name} – Payroll`, replyTo:p.replyTo || c.email || "", dispute:p.dispute || c.email || "" }; };
+const payToken = co => (cache.mailer && cache.mailer.pay && cache.mailer.pay[co] && cache.mailer.pay[co].token) || "";
+const recId = e => `${norm(e.name)}_${e.group}`;
+const empEmail = (co, e) => String(((cache.masters[co]||{})[norm(e.name)]||{}).email || "").trim().toLowerCase();
+const abToB64 = ab => { const u = new Uint8Array(ab); let s=""; for(let i=0;i<u.length;i+=32768) s += String.fromCharCode.apply(null, u.subarray(i, i+32768)); return btoa(s); };
+async function loadPending(){
+  const out = [];
+  for(const co of Object.keys(COMPANIES)){ try{ (await DB.list(`companies/${co}/months`, { where:["mailPending","==",true] })).forEach(m => { if(m.mailReq) out.push({ co, ym:m.id, req:m.mailReq }); }); }catch(e){} }
+  cache.pending = out;
+}
+function mailSummary(m){ const sent = Object.values((m.mail&&m.mail.sent)||{}); const ok = sent.filter(x=>x.ok).length;
+  if(m.mailPending) return " · waiting for approval"; return ok ? ` · ${ok} sent` : ""; }
+function mailText(co, e, lang, cfg, dl){
+  const mi = state.m-1, net = amt0(slipLines(e).net), c = COMPANIES[co];
+  const mEn = `${MONTHS[mi]} ${state.y}`, mRg = lang==="ta"? `${MONTHS_TA[mi]} ${state.y}` : lang==="hi"? `${MONTHS_HI[mi]} ${state.y}` : mEn;
+  const block = (i, m) => [L.mailHello[i].replace("{n}", e.name), "", L.mailBody[i].replace("{m}", m).replace("{a}", net), "", disputeText(i, lang, cfg.dispute, dl)].join("\n");
+  return [block(0, mEn), ...(lang!=="en" && LI[lang] ? ["", "———", "", block(LI[lang], mRg)] : []),
+    "", "Regards,", c.name, "", "This email was sent from Payslip Desk. Reply to this email if you have any questions."].join("\n");
+}
+async function openMail(co, ym){
+  if(co!==state.company){ state.company = co; renderTabs(); await loadRecords(); }
+  const md = cache.months.find(m=>m.id===ym); if(!md) return;
+  ui.archive = null; ui.mail = { co, ym, emps:[], busy:true, msg:"Loading the saved payslips…" }; renderRecords();
+  try{ const emps = await getRecordEmps(co, ym, md); ui.mail.emps = emps.map(e => ({ id:recId(e), e })); ui.mail.msg = ""; }
+  catch(e){ ui.mail.msg = "Could not load the saved payslips: "+(e.message||e); }
+  ui.mail.busy = false; renderRecords();
+}
+function mailBox(){
+  const M = ui.mail, co = M.co, c = COMPANIES[co]; const md = cache.months.find(m=>m.id===M.ym) || {};
+  const cfg = payCfg(co), tok = payToken(co); const sent = (md.mail && md.mail.sent) || {};
+  const withMail = M.emps.filter(x=>empEmail(co,x.e)); const noMail = M.emps.filter(x=>!empEmail(co,x.e));
+  const toSend = withMail.filter(x=>!(sent[x.id] && sent[x.id].ok));
+  const req = md.mailReq; const pending = md.mailPending && req;
+  const setUp = !!cfg.url && (!isOwner() || !!tok);
+  const B = M.busy ? "disabled" : "";
+  const st = (x) => { const s = sent[x.id], em = empEmail(co, x.e);
+    if(s && s.ok) return `<span class="pill ok">Sent</span><div class="hint">${esc(when(s.at))} to ${esc(s.to)}<br>Reply by ${esc(fmtDateLang(new Date(s.deadline),"en"))}</div>`;
+    if(s && !s.ok) return `<span class="pill err">Failed</span><div class="hint">${esc(s.err||"")}</div>`;
+    return em ? `<span class="hint">Not sent yet</span>` : `<span class="pill warn">No email · print</span>`; };
+  const rows = M.emps.map(x => { const em = empEmail(co, x.e), s = sent[x.id];
+    return `<tr><td><b>${esc(x.e.name)}</b><div class="hint">Net pay ₹${amt0(x.e.net)}</div></td>
+      <td><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="text" inputmode="email" data-mail-in="${x.id}" value="${esc(em)}" placeholder="name@gmail.com" aria-label="Email of ${esc(x.e.name)}" style="min-width:190px"><button class="btn sm" type="button" data-act="mailSaveEmail" data-id="${x.id}" ${B}>Save</button></div></td>
+      <td>${st(x)}</td>
+      <td>${isOwner() && setUp && em ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" type="button" data-act="mailOne" data-id="${x.id}" ${B}>${s&&s.ok?"Resend":"Send"}</button><button class="btn sm" type="button" data-act="mailTestOne" data-id="${x.id}" ${B}>Test</button></div>` : ""}</td></tr>`; }).join("");
+  let top = "";
+  if(!cfg.url) top = `<div class="notice warn">Email isn't set up for ${esc(c.name)} yet. ${isOwner()? `Set it up under <button class="link" type="button" data-act="tab" data-tab="company">Company details → Payslip email</button>.` : "Ask an owner to set it up."} You can still print the payslips below.</div>`;
+  else if(isOwner() && !tok) top = `<div class="notice warn">Add the secret word under <button class="link" type="button" data-act="tab" data-tab="company">Company details → Payslip email · ${esc(c.name)}</button> to send.</div>`;
+  if(pending) top += `<div class="notice ${isOwner()?"warn":"info"}"><b>${esc(req.name||req.by)}</b> asked ${isOwner()?"you ":"an owner "}to approve emailing these payslips (${esc(when(req.at))}).${isOwner()? " Check the list below, then approve or reject." : " An owner will check and send them."}</div>`;
+  else if(req && req.status==="rejected") top += `<div class="notice err">Emailing was rejected by ${esc(req.decidedByName||req.decidedBy||"an owner")} (${esc(when(req.decidedAt))})${req.note? `: “${esc(req.note)}”`:""}.</div>`;
+  let acts = "";
+  if(isOwner() && setUp){
+    if(toSend.length) acts += M.confirm ? `<button class="btn primary" type="button" data-act="mailSendAll" ${B}>Click again to email ${toSend.length} payslip${toSend.length>1?"s":""} now</button><button class="btn" type="button" data-act="mailCancelConfirm" ${B}>Cancel</button>`
+      : `<button class="btn primary" type="button" data-act="mailSendAll" ${B}>${pending?"Approve and email":"Email"} ${toSend.length} payslip${toSend.length>1?"s":""}</button>`;
+    if(pending) acts += M.rejecting ? `<input type="text" id="rejNote" placeholder="Reason (optional)" style="min-width:200px"><button class="btn" type="button" data-act="mailReject" ${B}>Reject request</button>` : `<button class="btn" type="button" data-act="mailRejectAsk" ${B}>Reject…</button>`;
+    if(withMail.length) acts += `<button class="btn" type="button" data-act="mailTestAll" ${B}>Send test emails (${withMail.length})</button>`;
+  } else if(!isOwner() && cfg.url){
+    if(pending) acts += `<span class="hint">Waiting for an owner to approve.</span>`;
+    else if(toSend.length) acts += `<button class="btn primary" type="button" data-act="mailRequest" ${B}>Ask an owner to approve emailing ${toSend.length} payslip${toSend.length>1?"s":""}</button>`;
+  }
+  const prints = `${noMail.length? `<button class="btn" type="button" data-act="mailPrint" data-which="noemail" ${B}>Print file for the ${noMail.length} without email</button>`:""}<button class="btn" type="button" data-act="mailPrint" data-which="all" ${B}>Print file for everyone</button>`;
+  return `<div class="finalbox ask" style="display:grid;gap:12px;margin-bottom:14px">
+    <div><b>Email payslips · ${esc(ymLabel(M.ym))} · ${esc(c.name)}</b>
+      <div class="hint">Each person gets only their own payslip, with the 2-day clause (reply by the second day after sending; Sunday moves to Monday). From: ${esc(cfg.name)} · replies go to ${esc(cfg.replyTo||"—")}. Printed copies keep the tear-off office copy for signing.</div></div>
+    ${top}
+    <div class="hint"><b>${withMail.length}</b> with email · <b>${Object.values(sent).filter(x=>x.ok).length}</b> sent · <b>${noMail.length}</b> without email (print for them).</div>
+    <div class="tablewrap"><table class="rev"><thead><tr><th>Employee</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="hint" style="padding:14px">${M.busy?"Loading…":"No saved payslips for this month."}</td></tr>`}</tbody></table></div>
+    <div class="row">${acts}</div>
+    <div class="row">${prints}<button class="btn" type="button" data-act="mailClose" ${B}>Close</button></div>
+    ${M.msg? `<div class="hint" role="status">${esc(M.msg)}</div>`:""}</div>`;
+}
+async function sendPayslips(ids, kind){
+  const M = ui.mail, co = M.co, ym = M.ym; const md = cache.months.find(m=>m.id===ym); const cfg = payCfg(co), token = payToken(co);
+  if(!cfg.url || !token){ toast("Payslip email isn't set up for this company.", true); return {ok:0, bad:0}; }
+  const list = M.emps.filter(x => ids.includes(x.id) && empEmail(co, x.e)); let ok = 0, bad = 0, stop = "";
+  M.busy = true; M.confirm = false; renderRecords();
+  const at = new Date(), dl = disputeDeadline(at);
+  await withMonthContext(ym, md, async () => {
+    for(let i=0; i<list.length && !stop; i++){
+      const { id, e } = list[i]; const to = empEmail(co, e); const lang = e.lang || "en";
+      M.msg = `${kind==="test"?"Sending test":"Emailing"} ${i+1} of ${list.length}: ${e.name}…`; renderRecords();
+      if(kind==="test"){
+        try{ await callMailer(cfg.url, { token, to, name:cfg.name, replyTo:cfg.replyTo, subject:`Test email from ${COMPANIES[co].name}`,
+            body:`Dear ${e.name},\n\nThis is a test email from ${COMPANIES[co].name}. Your monthly payslips will be emailed to this address.\nIf this is not your email address, please tell the office.\n\nRegards,\n${COMPANIES[co].name}`, files:[] }); ok++; }
+        catch(err){ bad++; M.msg = `Test to ${e.name} failed: ${err.message||err}`; }
+        continue; }
+      let res;
+      try{ const { bytes } = await makeOnePdf(e, { slip:{ mode:"email", deadline:dl, disputeEmail:cfg.dispute } });
+        const fname = `${COMPANIES[co].code}_${ym}_Payslip_${fileSafe(e.name)}.pdf`;
+        const j = await callMailer(cfg.url, { token, to, name:cfg.name, replyTo:cfg.replyTo, subject:`Payslip – ${MONTHS[state.m-1]} ${state.y} – ${COMPANIES[co].name}`,
+          body: mailText(co, e, lang, cfg, dl), files:[{ name:fname, mime:"application/pdf", b64:abToB64(bytes) }] });
+        res = { to, at:new Date().toISOString(), ok:true, deadline:dl.toISOString(), by:me.email }; ok++;
+        if(j && j.quotaLeft!=null && j.quotaLeft < 2) stop = "Gmail's daily sending limit is almost used up. Send the rest tomorrow.";
+      }catch(err){ res = { to, at:new Date().toISOString(), ok:false, err:String(err.message||err).slice(0,180), by:me.email }; bad++; }
+      md.mail = md.mail || {}; md.mail.sent = Object.assign({}, md.mail.sent, { [id]:res });
+      try{ await DB.set(`companies/${co}/months/${ym}`, { mail:{ sent:{ [id]:res } } }); }catch(err){ console.error(err); }
+      renderRecords();
+    }
+  });
+  M.busy = false;
+  if(kind==="test"){ M.msg = `Test emails: ${ok} sent${bad?`, ${bad} failed`:""}.`; DB.add("logs", { co, month:ym, action:"mailTest", by:me.email, name:me.name, at:new Date().toISOString(), count:ok }).catch(()=>{}); }
+  else { M.msg = `${ok} payslip${ok!==1?"s":""} emailed${bad?`, ${bad} failed (press Send on those to try again)`:""}. Replies are due by ${fmtDateLang(dl,"en")}.${stop?" "+stop:""}`;
+    DB.add("logs", { co, month:ym, action:"emailed", by:me.email, name:me.name, at:new Date().toISOString(), count:ok }).catch(()=>{}); }
+  renderRecords(); return { ok, bad };
+}
+async function decideRequest(status, note){
+  const M = ui.mail; const md = cache.months.find(m=>m.id===M.ym); if(!md || !md.mailReq || !md.mailPending) return;
+  const req = Object.assign({}, md.mailReq, { status, decidedBy:me.email, decidedByName:me.name, decidedAt:new Date().toISOString(), note:note||"" });
+  await DB.set(`companies/${M.co}/months/${M.ym}`, { mailReq:req, mailPending:false }); md.mailReq = req; md.mailPending = false;
+  cache.pending = cache.pending.filter(p => !(p.co===M.co && p.ym===M.ym)); renderTabs();
 }
 
 /* ---------------- Actions ---------------- */
@@ -345,7 +478,7 @@ const ACTIONS = {
     }catch(e){ fail("Could not reopen")(e); }
     ui.recBusy=null; loadRecords();
   },
-  archive: t => { ui.archive = { co:state.company, ym:t.dataset.ym, pdf:true }; renderRecords(); },
+  archive: t => { ui.mail = null; ui.archive = { co:state.company, ym:t.dataset.ym, pdf:true }; renderRecords(); },
   arcCancel: () => { ui.archive=null; renderRecords(); },
   arcBuild: async () => {
     const a = ui.archive; a.pdf = !!($("#arcPdf")||{}).checked; a.busy=true; a.msg="Preparing…"; renderRecords();
@@ -379,6 +512,61 @@ const ACTIONS = {
     }catch(e){ a.busy=false; a.msg="Could not delete: "+(e.message||e); renderRecords(); return; }
     loadRecords();
   },
+  mailOpen: t => openMail(t.dataset.co || state.company, t.dataset.ym),
+  mailClose: () => { ui.mail = null; renderRecords(); },
+  mailCancelConfirm: () => { ui.mail.confirm = false; renderRecords(); },
+  mailRejectAsk: () => { ui.mail.rejecting = true; renderRecords(); },
+  mailSaveEmail: async t => {
+    const M = ui.mail, id = t.dataset.id; const x = M.emps.find(y=>y.id===id); if(!x) return;
+    const v = (document.querySelector(`[data-mail-in="${id}"]`)||{}).value || ""; const em = v.trim().toLowerCase();
+    if(em && !EMAIL_RE.test(em)){ toast(`“${v}” is not a full email address.`, true); return; }
+    const n = norm(x.e.name);
+    try{ await DB.set(`companies/${M.co}/employees/${n}`, { email:em }); cache.masters[M.co] = cache.masters[M.co] || {}; cache.masters[M.co][n] = Object.assign({}, cache.masters[M.co][n]||{}, { email:em });
+      toast(em ? `Saved ${x.e.name}'s email.` : `Removed ${x.e.name}'s email.`); }
+    catch(e){ fail("Could not save the email")(e); } renderRecords();
+  },
+  mailSendAll: async () => {
+    const M = ui.mail; if(!M.confirm){ M.confirm = true; renderRecords(); return; }
+    const md = cache.months.find(m=>m.id===M.ym); const sent = (md.mail&&md.mail.sent)||{};
+    const ids = M.emps.filter(x=>empEmail(M.co,x.e) && !(sent[x.id]&&sent[x.id].ok)).map(x=>x.id);
+    const wasPending = !!md.mailPending; const r = await sendPayslips(ids, "send");
+    if(wasPending && r.ok) await decideRequest("approved").catch(fail("Could not update the request"));
+    renderRecords();
+  },
+  mailOne: async t => { await sendPayslips([t.dataset.id], "send"); },
+  mailTestOne: async t => { await sendPayslips([t.dataset.id], "test"); },
+  mailTestAll: async () => { await sendPayslips(ui.mail.emps.map(x=>x.id), "test"); },
+  mailReject: async () => { const note = (($("#rejNote")||{}).value||"").trim(); const M = ui.mail;
+    try{ await decideRequest("rejected", note); DB.add("logs", { co:M.co, month:M.ym, action:"mailRejected", by:me.email, name:me.name, at:new Date().toISOString() }).catch(()=>{}); M.rejecting=false; M.msg="Request rejected."; }
+    catch(e){ fail("Could not reject")(e); } renderRecords(); },
+  mailRequest: async () => {
+    const M = ui.mail, co = M.co, c = COMPANIES[co]; const md = cache.months.find(m=>m.id===M.ym); const sent = (md.mail&&md.mail.sent)||{};
+    const list = M.emps.filter(x=>empEmail(co,x.e) && !(sent[x.id]&&sent[x.id].ok)); const total = list.reduce((s,x)=>s+(x.e.net||0),0);
+    const req = { status:"pending", by:me.email, name:me.name, at:new Date().toISOString(), count:list.length, total };
+    M.busy = true; renderRecords();
+    try{ await DB.set(`companies/${co}/months/${M.ym}`, { mailReq:req, mailPending:true }); md.mailReq = req; md.mailPending = true;
+      DB.add("logs", { co, month:M.ym, action:"mailRequest", by:me.email, name:me.name, at:req.at, count:list.length, total }).catch(()=>{});
+      M.msg = "Sent to the owners for approval.";
+      const cfg = payCfg(co);
+      if(cfg.url) callMailer(cfg.url, { action:"notify", subject:`Approval needed: ${c.name} payslip emails for ${ymLabel(M.ym)}`,
+        body:`${me.name} (${me.email}) asked to email the ${ymLabel(M.ym)} payslips of ${c.name} to ${list.length} employees (net pay ₹${Number(total).toLocaleString("en-IN")}).\n\nOpen Payslip Desk → Records to check and approve:\n${location.origin}${location.pathname}` })
+        .then(()=>{ M.msg = "Sent to the owners for approval. They have been emailed."; renderRecords(); }).catch(()=>{});
+    }catch(e){ fail("Could not send the request")(e); }
+    M.busy = false; renderRecords();
+  },
+  mailPrint: async t => {
+    const M = ui.mail, co = M.co; const md = cache.months.find(m=>m.id===M.ym);
+    const list = (t.dataset.which==="noemail" ? M.emps.filter(x=>!empEmail(co,x.e)) : M.emps).map(x=>x.e); if(!list.length) return;
+    M.busy = true; renderRecords();
+    try{ const out = await withMonthContext(M.ym, md, () => makePdfs(list, { onStep:(i,e)=>{ M.msg = `Making printed copy ${i+1} of ${list.length}: ${e.name}`; renderRecords(); } }));
+      await saveFile(`${out.tag}_Payslips_Print${t.dataset.which==="noemail"?"_no_email":""}.pdf`, out.all); M.msg = `Print file ready: ${list.length} payslip${list.length>1?"s":""} with the tear-off office copy.`; }
+    catch(e){ M.msg = "Could not make the print file: "+(e.message||e); }
+    M.busy = false; renderRecords();
+  },
+  pmTest: async t => { const co = t.dataset.co, cfg = payCfg(co); ui.coMsg = "Sending test email…"; renderCompany();
+    try{ await callMailer(cfg.url, { token:payToken(co), to:cfg.replyTo, name:cfg.name, replyTo:cfg.replyTo, subject:`Payslip Desk test – ${COMPANIES[co].name}`, body:`This is a test from Payslip Desk, sent by ${me.email}. Payslip emails for ${COMPANIES[co].name} will come from this Gmail, with the sender name “${cfg.name}”.`, files:[] });
+      ui.coMsg = `Test email sent to ${cfg.replyTo}. Check that it arrived from the right Gmail.`; }
+    catch(e){ ui.coMsg = "Test failed: "+(e.message||e); } renderCompany(); },
   rmUser: async t => { const em=t.dataset.email; if(ui.rmAsk!==em){ ui.rmAsk=em; renderPeople(); return; } ui.rmAsk=null;
     try{ await DB.del(`users/${em}`); ui.peopleMsg=`✓ Removed ${em}.`; }catch(e){ ui.peopleMsg = "Could not remove: "+(e.message||e); } loadPeople(); },
   mailTest: async () => { ui.coMsg="Sending test email…"; renderCompany();
@@ -400,7 +588,14 @@ document.addEventListener("submit", async ev => {
     catch(e){ ui.coMsg="Could not save: "+(e.message||e); } renderCompany(); return; }
   if(f.id==="mailerForm"){ ev.preventDefault(); const d={ to:$("#mailTo").value.trim().toLowerCase(), url:$("#mailUrl").value.trim(), token:$("#mailTok").value.trim() };
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.to)){ ui.coMsg="Enter a full email address for archives."; renderCompany(); return; }
-    try{ await DB.set("config/mailer", d, false); cache.mailer=d; ui.coMsg="Archive email settings saved."; }catch(e){ ui.coMsg="Could not save: "+(e.message||e); } renderCompany(); }
+    try{ await DB.set("config/mailer", d); Object.assign(cache.mailer, d); ui.coMsg="Archive email settings saved."; }catch(e){ ui.coMsg="Could not save: "+(e.message||e); } renderCompany(); return; }
+  if(f.dataset.pmForm){ ev.preventDefault(); const co=f.dataset.pmForm; const g = k => f.elements[k].value.trim();
+    const d = { url:g("url"), name:g("name"), replyTo:g("replyTo").toLowerCase(), dispute:g("dispute").toLowerCase() }; const token = g("token");
+    if(d.url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(d.url)){ ui.coMsg="The mailer URL should start with https://script.google.com/"; renderCompany(); return; }
+    for(const k of ["replyTo","dispute"]) if(d[k] && !EMAIL_RE.test(d[k])){ ui.coMsg=`Enter a full email address for “${k==="replyTo"?"Replies go to":"Email for questions"}”.`; renderCompany(); return; }
+    try{ await DB.set(`companies/${co}`, { payMail:d }); await DB.set("config/mailer", { pay:{ [co]:{ token } } });
+      cache.payMail[co] = d; cache.mailer.pay = Object.assign({}, cache.mailer.pay, { [co]:{ token } }); ui.coMsg=`Payslip email settings saved for ${COMPANIES[co].name}.`; }
+    catch(e){ ui.coMsg="Could not save: "+(e.message||e); } renderCompany(); return; }
 });
 
 /* ---------------- Start ---------------- */
@@ -418,6 +613,7 @@ async function start(){
     if(!me.role){ showGate(`<div class="notice err"><b>${esc(u.email)}</b> doesn't have access to Payslip Desk.</div><p class="hint">Ask an owner to add this Gmail under People, then sign in again.</p><button class="btn" type="button" id="signOutGate">Use a different Gmail</button>`); return; }
     try{ await loadShared(); }catch(e){ showGate(`<div class="notice err">Could not load shared settings: ${esc(e.message||e)}</div>`); return; }
     $("#gate").hidden=true; $("#app").hidden=false;
+    if(isOwner()) loadPending().then(()=>renderTabs());
     renderTabs(); useMaster();
     if(!started){ started=true; window.coreStart(); useMaster(); renderFiles(); }
   });

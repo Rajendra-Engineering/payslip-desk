@@ -44,7 +44,9 @@ service cloud.firestore {
       match /months/{m} {
         allow read: if isMember();
         allow create: if isMember();
-        allow update: if isOwner() || (isMember() && resource.data.status != "final");
+        // Managers can also ask owners to approve emailing a Final month (only these two fields).
+        allow update: if isOwner() || (isMember() && resource.data.status != "final")
+                      || (isMember() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["mailReq", "mailPending"]));
         allow delete: if isOwner();
 
         // Saved per-employee figures of a finalised month (kept 12 months).

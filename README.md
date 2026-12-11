@@ -25,6 +25,7 @@ Monthly payslip checker and PDF maker for **Rajendra Engineering** and **RS Auto
 3. **Security rules** – Firebase console → Firestore Database → Rules → replace everything with `firestore.rules` → Publish.
 4. **First login** – open the site, sign in as the main owner. The tool saves the default rates and company details on first login.
 5. **People** – add owners and up to 5 managers by Gmail under *People*.
+7. **Payslip email (one per company)** – sign in to `rajendraengg2018@gmail.com`, follow the steps at the top of `apps-script/Code.gs` (own secret word; owners' Gmails in `NOTIFY_TO`), and paste the web app URL and secret word under *Company details → Payslip email · Rajendra Engineering*. Repeat signed in to `rsautomation22@gmail.com` for RS Automation. Press *Send a test email* for each. Then add each employee's email in the **EMAIL** column of the Employee details sheet (or in *Records → Email payslips*).
 6. **Archive email (optional, recommended)** – follow the steps at the top of `apps-script/Code.gs`, signed in as the Gmail that should send the archives. Under *Company details → Archive email*, enter where archives go (can be changed later), paste the web app URL and secret word, then *Send a test email*.
 
 ## Roles
@@ -35,8 +36,23 @@ Monthly payslip checker and PDF maker for **Rajendra Engineering** and **RS Auto
 | Make payslips, mark a month Final, re-make payslips from records | ✓ | ✓ | ✓ |
 | Change rates/ceilings and company details | ✓ | ✓ | view only |
 | Reopen or archive a Final month | ✓ | ✓ | – |
+| Email payslips to employees (Final months) | ✓ | ✓ | asks an owner to approve |
+| Print payslips with the tear-off office copy | ✓ | ✓ | ✓ |
 | Add / remove people | ✓ | ✓ | – |
 | Can be removed | never | by owners | by owners |
+
+## Emailing payslips
+
+- Mark the month **Final**, then *Records → Email payslips*. Each employee gets only their own PDF, from that company's Gmail, with replies going to the company address.
+- The emailed payslip carries the clause: questions or disagreement → visit the office or email the company **by the second day after sending** (a Sunday deadline moves to Monday); otherwise the payslip is treated as accepted.
+- The sent time, address and reply-by date are saved per employee. Failed emails can be fixed and sent again; *Test* sends a short check email.
+- Managers press *Ask an owner to approve*; the owners get an email and see the request under Records. Only owners send.
+- People without an email get a **printed** payslip with the tear-off office copy for their signature (*Print file for the … without email*).
+- Free Gmail sends about 100 emails a day per account.
+
+## OT rule
+
+From November 2026, monthly OT = salary ÷ working days in the month ÷ 8 × OT hours (daily-rate staff: daily rate ÷ 12 × OT hours). Months before November 2026 are checked with the old 26-day rule.
 
 ## Updating the tool
 
