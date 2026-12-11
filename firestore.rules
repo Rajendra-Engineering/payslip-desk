@@ -11,68 +11,77 @@ service cloud.firestore {
     function userDoc()   { return /databases/$(database)/documents/users/$(me()); }
     function isMember()  { return isMain() || (signedIn() && exists(userDoc())); }
     function isOwner()   { return isMain() || (isMember() && get(userDoc()).data.role == "owner"); }
+    // Owners see both companies. A manager sees only the companies ticked for them (none ticked = both, for people added earlier).
+    function canCo(co)   { return isOwner() || (isMember() && (
+                              !("companies" in get(userDoc()).data) || get(userDoc()).data.companies.size() == 0
+                              || co in get(userDoc()).data.companies)); }
     function monthDoc(co, m) { return /databases/$(database)/documents/companies/$(co)/months/$(m); }
     function monthOpen(co, m) { return !exists(monthDoc(co, m)) || get(monthDoc(co, m)).data.status != "final"; }
 
-    // People list: everyone signed in can read; only owners add/remove; main owner is untouchable.
+    // People list: members can read; only owners add/remove/change; main owner is untouchable.
     match /users/{email} {
       allow read: if isMember();
       allow create, update: if isOwner()
                             && email != "makudapathycibi@gmail.com"
-                            && request.resource.data.role in ["owner", "manager"];
+                            && request.resource.data.role in ["owner", "manager"]
+                            && (!("companies" in request.resource.data) || request.resource.data.companies.hasOnly(["re", "rsa"]));
       allow delete: if isOwner() && email != "makudapathycibi@gmail.com";
     }
 
-    // Rates and ceilings: everyone reads, owners change.
+    // Rates and ceilings: everyone reads, owners change. The mailer settings (secret words) are for owners only.
     match /config/{docId} {
       allow read: if isMember() && docId != "mailer";
       allow read: if isOwner();
       allow write: if isOwner();
     }
 
-    // Company details: owners only.
     match /companies/{co} {
-      allow read: if isMember();
-      allow write: if isOwner();
+      allow read: if canCo(co);
+      allow write: if isOwner() && co in ["re", "rsa"];
 
-      // Employee details: all members can add and edit, but only owners change salary or pay type
+      // Employee details: members of that company add and edit; only owners change salary or pay type
       // (a manager's change is saved as pendingRate for an owner to approve) and only owners delete.
       match /employees/{id} {
-        allow read: if isMember();
-        allow create: if isOwner() || (isMember()
-                      && request.resource.data.get("rate", null) == null
-                      && request.resource.data.get("payType", null) == null);
-        allow update: if isOwner() || (isMember()
-                      && request.resource.data.get("rate", null) == resource.data.get("rate", null)
-                      && request.resource.data.get("payType", null) == resource.data.get("payType", null));
+        allow read: if canCo(co);
+        allow create: if canCo(co) && id.matches("^[A-Z0-9]+$") && (isOwner()
+                      || (request.resource.data.get("rate", null) == null
+                          && request.resource.data.get("payType", null) == null));
+        allow update: if canCo(co) && (isOwner()
+                      || (request.resource.data.get("rate", null) == resource.data.get("rate", null)
+                          && request.resource.data.get("payType", null) == resource.data.get("payType", null)));
         allow delete: if isOwner();
       }
-      // Language/reason choices, column choices: all members.
-      match /prefs/{id}     { allow read, write: if isMember(); }
-      match /colmap/{id}    { allow read, write: if isMember(); }
+      // Language/reason choices, column choices.
+      match /prefs/{id}  { allow read, write: if canCo(co); }
+      match /colmap/{id} { allow read, write: if canCo(co); }
 
-      // Month status: managers can work on a month until it is Final; only owners reopen or delete.
+      // Month status: work on a month until it is Final; only owners reopen or delete.
+      // On a Final month a manager may only raise their own email approval request.
       match /months/{m} {
-        allow read: if isMember();
-        allow create: if isMember();
-        // Managers can also ask owners to approve emailing a Final month (only these two fields).
-        allow update: if isOwner() || (isMember() && resource.data.status != "final")
-                      || (isMember() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["mailReq", "mailPending"]));
+        allow read: if canCo(co);
+        allow create: if canCo(co) && m.matches("^[0-9]{4}-[0-9]{2}$");
+        allow update: if isOwner()
+                      || (canCo(co) && resource.data.status != "final")
+                      || (canCo(co)
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["mailReq", "mailPending"])
+                          && request.resource.data.mailPending == true
+                          && request.resource.data.mailReq.status == "pending"
+                          && request.resource.data.mailReq.by == me());
         allow delete: if isOwner();
 
-        // Saved per-employee figures of a finalised month (kept 12 months).
+        // Saved per-employee figures of a month (kept 12 months once Final).
         match /records/{id} {
-          allow read: if isMember();
-          allow create, update: if isOwner() || (isMember() && monthOpen(co, m));
+          allow read: if canCo(co);
+          allow create, update: if id.matches("^[A-Z0-9]+_(pf|nopf)$") && (isOwner() || (canCo(co) && monthOpen(co, m)));
           allow delete: if isOwner();
         }
       }
     }
 
-    // Run log: members add entries as themselves; only owners can change or remove entries.
+    // Run log: members add entries as themselves for their companies; managers read only their companies' entries.
     match /logs/{id} {
-      allow read: if isMember();
-      allow create: if isMember() && request.resource.data.by == me();
+      allow read: if isOwner() || (isMember() && canCo(resource.data.co));
+      allow create: if isMember() && request.resource.data.by == me() && canCo(request.resource.data.get("co", "re"));
       allow update, delete: if isOwner();
     }
   }

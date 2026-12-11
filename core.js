@@ -147,6 +147,7 @@ const L = {
   pfWages:["PF wages","PF ஊதியம்","PF वेतन"], esiWages:["ESI wages","ESI ஊதியம்","ESI वेतन"],
   notDed:["{x} not deducted this month","இம்மாதம் {x} பிடிக்கப்படவில்லை","इस माह {x} नहीं काटा गया"],
   computer:["This is a computer-generated payslip.","இது கணினியில் உருவாக்கப்பட்ட சம்பளச் சீட்டு.","यह कंप्यूटर द्वारा बनाई गई वेतन पर्ची है।"],
+  noSign:["Computer-generated payslip – no signature needed.","கணினியால் உருவாக்கப்பட்டது – கையொப்பம் தேவையில்லை.","कंप्यूटर द्वारा बनाई गई – हस्ताक्षर की आवश्यकता नहीं।"],
   empSign:["Employee signature","பணியாளர் கையொப்பம்","कर्मचारी के हस्ताक्षर"], authSign:["Authorised signatory","அங்கீகரிக்கப்பட்ட கையொப்பம்","अधिकृत हस्ताक्षरकर्ता"],
   disputeT:["Questions or disagreement?","கேள்வி அல்லது முரண்பாடு உள்ளதா?","कोई प्रश्न या असहमति?"],
   dispute:["If you have any question or disagreement about this payslip, visit the office or email {e} by {d}. If we do not hear from you by then, this payslip will be treated as accepted.",
@@ -186,7 +187,7 @@ const SYN_NO = {
   ot:["OTSALARY","OTWAGES"], net:["NETSALARY"], advance:["ADVANCE","ADVANCEDEDUCTION"], payable:["WAGESPAYABLE","PAYABLEWAGES","NETPAY"] };
 const SYN_OPT = { empId:["EMPID","EMPLOYEEID","EMPCODE","EMPNO","EMPLOYEECODE"], desig:["DESIGNATION","ROLE"], doj:["DATEOFJOINING","DOJ","JOININGDATE","JOINEDON","DATEOFJOININGDDMMYYYY"],
   uan:["UAN","UANNO"], esiNo:["ESINO","ESINUMBER","IPNO","ESIIPNO"], lang:["LANGUAGE","LANG","LANGUAGEENTAHI"], mode:["PAYMENTMODE","MODE","PAIDBY","PAYMENT"],
-  advBal:["ADVANCEBALANCE","ADVBALANCE","BALANCEADVANCE","ADVANCEBALANCEAFTERTHISMONTH"], bonus:["ATTENDANCEBONUS","ATTBONUS","BONUS"],
+  advBal:["ADVANCEBALANCE","ADVBALANCE","BALANCEADVANCE","ADVANCEBALANCEAFTERTHISMONTH","ADVANCEDUE","ADVANCEDUERS"], bonus:["ATTENDANCEBONUS","ATTBONUS","BONUS"],
   email:["EMAIL","EMAILID","MAILID","EMAILADDRESS","GMAIL","GMAILID","EMAILIDFORPAYSLIP"] };
 /* Employee details (master list) columns: everything optional plus category, pay type, salary, status. */
 const SYN_MASTER = Object.assign({}, SYN_OPT, { category:["CATEGORY","GROUP","SHEET"], payType:["PAYTYPE","FIXEDSALARYOROT","SALARYTYPE"],
@@ -335,7 +336,7 @@ function buildEmployees(){
   const emps = []; const seen = {};
   const ceil = pfCeiling();
   allBlocks().forEach(b=>{
-    const where = `${b.file} · sheet ${b.sheet} · ${b.type==="pf"?"PF & ESI":"without PF/ESI"} block`;
+    const where = `${esc(b.file)} · sheet ${esc(b.sheet)} · ${b.type==="pf"?"PF & ESI":"without PF/ESI"} block`;
     if(b.missing.length){ state.blockers.push(`${where}: required column${b.missing.length>1?"s":""} not found: <b>${b.missing.map(k=>FIELD_LABEL[k]).join(", ")}</b>. Match ${b.missing.length>1?"them":"it"} under “Columns read”.`); return; }
     const pend = b.unknown.filter(u=>u.numeric);
     if(pend.length) state.blockers.push(`${where}: new column${pend.length>1?"s":""} with amounts: <b>${pend.map(u=>`“${esc(u.disp)}” (${u.letter})`).join(", ")}</b>. Choose what ${pend.length>1?"they are":"it is"} under “Columns read”.`);
@@ -398,6 +399,10 @@ function evaluate(row, block, ms, ceil){
   e.ot = v.ot - e.otConst;
   e.esi = t==="pf"? v.esi : 0; e.pf = t==="pf"? v.pf : 0;
   e.advance = v.advance; e.payable = v.payable;
+  if(ms.adv && typeof ms.adv.bal==="number"){ const ymNow = `${state.y}-${String(state.m).padStart(2,"0")}`;
+    if(ms.adv.lastYm===ymNow) e.advBal = ms.adv.bal;
+    else { e.advBal = Math.max(0, r2(ms.adv.bal - (e.advance||0)));
+      if((e.advance||0) > ms.adv.bal + (+S.tol||1)) flag("warn", `Advance recovery ${fmt0(e.advance)} is more than the advance still due (${fmt0(ms.adv.bal)}). Check the amount, or record the advance given under Employees.`); } }
   e.extras = (row.extras||[]).filter(x=>Math.abs(x.amt)>0.004);
   const exE = sum(e.extras.filter(x=>x.kind==="earn").map(x=>x.amt)), exD = sum(e.extras.filter(x=>x.kind==="ded").map(x=>x.amt));
   const bonusCol = block.map.bonus!=null ? v.bonus : 0;
@@ -691,7 +696,7 @@ function slipHTML(e, langOverride, opt){
       <div class="w"><span class="k">${esc(L.inWords[0])}:</span> <b>${esc(wordsEN(ln.net))}</b>${wordsRg?`<span class="rg"><span class="k">${esc(L.inWords[LI[lang]])}:</span> <b>${esc(wordsRg)}</b></span>`:""}</div></div>
     ${advBal}${note}${er}
     <div class="grow"></div>
-    <div class="sig"><div class="ft"><span>${esc(L.computer[0])}${lang!=="en"?"<br>"+esc(L.computer[LI[lang]]):""}</span>${q?`<span>${q}</span>`:""}</div><div><div class="above r">For ${esc(co.name)}</div><div class="s r">${lab("authSign",lang)}</div></div></div>
+    <div class="sig"><div class="ft"><span>${esc(L.computer[0])}${lang!=="en"?"<br>"+esc(L.computer[LI[lang]]):""}</span>${q?`<span>${q}</span>`:""}</div><div>${opt.mode==="email" ? `<div class="r nosign"><b>${esc(co.name)}</b><br>${esc(L.noSign[0])}${lang!=="en"?`<br><span class="rg">${esc(L.noSign[LI[lang]])}</span>`:""}</div>` : `<div class="above r">For ${esc(co.name)}</div><div class="s r">${lab("authSign",lang)}</div>`}</div></div>
     ${opt.mode==="email" ? disputeHTML(lang, opt) : stubHTML(e, lang, co, ln, monthEn, monthRg)}
   </div>`;
 }
@@ -732,7 +737,7 @@ function renderSetup(){
   $("#mSel").innerHTML = MONTHS.map((m,i)=>`<option value="${i+1}"${state.m===i+1?" selected":""}>${m}</option>`).join("");
   $("#ySel").value = state.y;
   const c = pfCeiling(); const auto = !(parseFloat(S.pfCeilOverride)>0);
-  $("#ceilNote").textContent = `₹${numfmt(c)}` + (auto? (state.y*100+state.m===202609? " (Sept 2026 split: 16 days at ₹15,000 + 14 at ₹25,000)" : "") : " (override)");
+  $("#ceilNote").textContent = `₹${numfmt(c)}` + (auto? "" : " (override)");
   const wdAuto = !(parseFloat(S.workingDaysOverride)>0); const dim = new Date(state.y,state.m,0).getDate();
   $("#wdNote").textContent = `${workingDays()}` + (wdAuto? ` (${dim} days − ${dim-workingDaysAuto(state.y,state.m)} Sundays)` : " (set in rules)");
   $("#setGrid").innerHTML = SETFIELDS.map(([k,l,tp])=>`<div class="field"><label for="s_${k}">${esc(l)}</label><input id="s_${k}" data-set="${k}" type="${tp}" ${tp==="number"?'step="any"':""} value="${esc(S[k])}" ${hook("canEditSettings")===false?"disabled":""}></div>`).join("");
@@ -1124,4 +1129,4 @@ document.addEventListener("change", ev=>{
 $("#pvDlg").addEventListener("click", e=>{ if(e.target.id==="pvDlg") $("#pvDlg").close(); });
 window.addEventListener("resize", ()=>{ if($("#pvDlg").open) drawPreview(); });
 
-window.coreStart = function(){ renderAll(); try{ if(window.XLSX) loadExample(); }catch(e){ console.error(e); } };
+window.coreStart = function(){ renderAll(); };

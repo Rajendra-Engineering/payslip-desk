@@ -271,6 +271,8 @@ header.top .brand{display:flex;gap:14px;align-items:center;min-width:0}
 .empform{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:12px;border:1px solid var(--accent);border-radius:var(--r);background:var(--bg);margin:8px 0}
 .empform .full{grid-column:1/-1}
 tr.left td{color:var(--muted, #7A819B)}
+.slip .nosign{font-size:10.5px;color:#4A5272;line-height:1.45;border-top:1px solid #CBD2E0;padding-top:6px}
+.slip .nosign b{color:#172153}
 .slip .dispute{border:1.5px solid #E35A2B;border-radius:6px;padding:10px 14px;font-size:11px;line-height:1.5;background:#FFF8F4;display:grid;gap:4px}
 .slip .dispute .dt{font-weight:700;color:#172153;font-size:12px}
 .slip .dispute .rg{color:#3D4566}
@@ -365,9 +367,6 @@ tr.left td{color:var(--muted, #7A819B)}
       </div>
     </div>
     <div id="tplBox" class="tplbox"></div>
-    <div class="row" style="margin-top:8px">
-      <button class="link" type="button" id="exampleBtn">Load example data to try the tool</button>
-    </div>
     <div class="notices" id="fileNotices" style="margin-top:12px"></div>
     <div id="colsPanel" style="margin-top:12px;display:grid;gap:10px"></div>
   </section>
@@ -406,7 +405,7 @@ tr.left td{color:var(--muted, #7A819B)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="core.js?v=11"></script>
-<script type="module" src="app.js?v=11"></script>
+<script src="core.js?v=13"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

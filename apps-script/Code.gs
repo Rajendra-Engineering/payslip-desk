@@ -9,7 +9,7 @@
  *  1. Go to https://script.google.com → New project. Name it "Payslip Desk mailer".
  *  2. Replace everything in Code.gs with this file.
  *  3. Change SECRET below to a word only owners know (letters and numbers, 12+ characters).
- *  4. In NOTIFY_TO, list the owners' Gmails that should get "approval needed" emails.
+ *  4. In NOTIFY_TO, list the owners' Gmails that should get "approval needed" emails, and put the company name in COMPANY.
  *  5. Deploy → New deployment → type "Web app".  Execute as: Me   ·   Who has access: Anyone
  *     Click Deploy, allow the permissions, and copy the Web app URL.
  *  6. In Payslip Desk → Company details paste the URL and the same secret word
@@ -22,6 +22,8 @@
  */
 const SECRET = 'CHANGE-ME-to-a-long-secret-word';
 const NOTIFY_TO = ['makudapathycibi@gmail.com'];
+const COMPANY = 'Payslip Desk';   // e.g. 'Rajendra Engineering' – used in the approval note
+const TOOL_URL = 'https://rajendra-engineering.github.io/payslip-desk/';
 const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_NOTIFY_PER_DAY = 20;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -30,7 +32,10 @@ function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents || '{}');
 
-    // Approval note to the owners: no secret needed, but it can only go to NOTIFY_TO and is rate-limited.
+    if (SECRET.indexOf('CHANGE-ME') === 0 || SECRET.length < 12) return reply({ ok: false, error: 'Set a secret word (12+ characters) in the mailer script first.' });
+
+    // Approval note to the owners: no secret needed, but it goes only to NOTIFY_TO, the wording is fixed here,
+    // and it is limited to MAX_NOTIFY_PER_DAY.
     if (req.action === 'notify') {
       const cache = CacheService.getScriptCache();
       const key = 'notify-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyyMMdd');
@@ -39,8 +44,13 @@ function doPost(e) {
       cache.put(key, String(n + 1), 6 * 3600);
       const to = NOTIFY_TO.filter(function (x) { return EMAIL_RE.test(x); }).join(',');
       if (!to) return reply({ ok: false, error: 'NOTIFY_TO is empty in the mailer script.' });
-      MailApp.sendEmail({ to: to, subject: '[Payslip Desk] ' + String(req.subject || 'Approval needed').slice(0, 150),
-        body: String(req.body || '').slice(0, 3000), name: 'Payslip Desk' });
+      const month = /^\d{4}-\d{2}$/.test(String(req.month)) ? String(req.month) : '?';
+      const count = Math.max(0, Math.min(999, parseInt(req.count, 10) || 0));
+      const by = String(req.by || '').toLowerCase().replace(/[^a-z0-9@._+-]/g, '').slice(0, 80);
+      MailApp.sendEmail({ to: to, subject: '[Payslip Desk] Approval needed: ' + COMPANY + ' payslip emails ' + month,
+        body: by + ' asked to email the ' + month + ' payslips of ' + COMPANY + ' to ' + count + ' employees.\n\n' +
+              'Open Payslip Desk → Records to check and approve:\n' + TOOL_URL,
+        name: 'Payslip Desk' });
       return reply({ ok: true });
     }
 
