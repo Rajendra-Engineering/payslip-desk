@@ -35,8 +35,19 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if isOwner();
 
-      // Employee details, language/reason choices, column choices: all members.
-      match /employees/{id} { allow read, write: if isMember(); }
+      // Employee details: all members can add and edit, but only owners change salary or pay type
+      // (a manager's change is saved as pendingRate for an owner to approve) and only owners delete.
+      match /employees/{id} {
+        allow read: if isMember();
+        allow create: if isOwner() || (isMember()
+                      && request.resource.data.get("rate", null) == null
+                      && request.resource.data.get("payType", null) == null);
+        allow update: if isOwner() || (isMember()
+                      && request.resource.data.get("rate", null) == resource.data.get("rate", null)
+                      && request.resource.data.get("payType", null) == resource.data.get("payType", null));
+        allow delete: if isOwner();
+      }
+      // Language/reason choices, column choices: all members.
       match /prefs/{id}     { allow read, write: if isMember(); }
       match /colmap/{id}    { allow read, write: if isMember(); }
 

@@ -188,6 +188,13 @@ const SYN_OPT = { empId:["EMPID","EMPLOYEEID","EMPCODE","EMPNO","EMPLOYEECODE"],
   uan:["UAN","UANNO"], esiNo:["ESINO","ESINUMBER","IPNO","ESIIPNO"], lang:["LANGUAGE","LANG","LANGUAGEENTAHI"], mode:["PAYMENTMODE","MODE","PAIDBY","PAYMENT"],
   advBal:["ADVANCEBALANCE","ADVBALANCE","BALANCEADVANCE","ADVANCEBALANCEAFTERTHISMONTH"], bonus:["ATTENDANCEBONUS","ATTBONUS","BONUS"],
   email:["EMAIL","EMAILID","MAILID","EMAILADDRESS","GMAIL","GMAILID","EMAILIDFORPAYSLIP"] };
+/* Employee details (master list) columns: everything optional plus category, pay type, salary, status. */
+const SYN_MASTER = Object.assign({}, SYN_OPT, { category:["CATEGORY","GROUP","SHEET"], payType:["PAYTYPE","FIXEDSALARYOROT","SALARYTYPE"],
+  rate:["SALARYMONTHLYDAILYRATE","SALARY","MONTHLYSALARY","SALARYMONTHLYORDAILYRATE","8HOURSSALARYFORAMONTH","WAGERATE","RATE","DAILYRATE"],
+  status:["STATUS","ACTIVELEFT"], leftOn:["DATEOFLEAVING","LEFTON","LEAVINGDATE","DATEOFLEAVINGDDMMYYYY","RELIEVINGDATE"] });
+const CUR_TPL = "PSD-TPL-2026.12";
+const catOf = v => { const n=norm(v); if(!n) return ""; return (n.startsWith("WITHOUT")||n.startsWith("NO")||n==="NOPF") ? "nopf" : (n.includes("PF")||n.includes("ESI")) ? "pf" : ""; };
+const ptOf = v => { const n=norm(v); if(!n) return ""; return n.includes("DAILY") ? "Daily" : n.startsWith("FIX") ? "Fixed" : n.startsWith("OT")||n.includes("WITHOT") ? "OT" : ""; };
 const REQ = { pf:["name","rate","days","basic","esi","pf","advance","payable"], nopf:["name","rate","days","basic","advance","payable"] };
 const PF_HINT = ["ESIC","EPF","ESIEE","EPFEE","EPFWAGES","ESIWAGES","EPSER","EDLI"];
 const KNOWN_IGNORE = ["WAGESAFTERESICPF","NETWAGESBEFOREADVANCE","BASIDA","BASICDA","BASICPLUSDA","DEDUCTION","ESIANDPFCALCULATION","WAGESOTHERS"];
@@ -303,9 +310,14 @@ function parseMaster(wb){
   wb.SheetNames.forEach(sn=>{ const ws=wb.Sheets[sn]; if(!ws||!ws["!ref"]) return; const G=sheetGrid(ws);
     for(let r=G.ref.s.r;r<=Math.min(G.ref.e.r,G.ref.s.r+10);r++) for(let c=G.ref.s.c;c<=G.ref.e.c;c++){
       const x=G.cell(r,c); if(!x||norm(x.v)!=="NAME") continue;
-      const map={}; for(let cc=G.ref.s.c; cc<=G.ref.e.c; cc++){ const t=norm(G.hdr(r,cc)); for(const k in SYN_OPT) if(map[k]==null && SYN_OPT[k].includes(t)) map[k]=cc; }
+      const map={}; for(let cc=G.ref.s.c; cc<=G.ref.e.c; cc++){ const t=norm(G.hdr(r,cc)); for(const k in SYN_MASTER) if(map[k]==null && SYN_MASTER[k].includes(t)) map[k]=cc; }
       for(let rr=r+1; rr<=G.ref.e.r; rr++){ const n=G.cell(rr,c); if(!n||n.v==null||String(n.v).trim()==="") continue;
-        const o={}; for(const k in map){ const v=G.cell(rr,map[k]); o[k]= v? (k==="doj"? (v.v instanceof Date? v.v : (v.w && toDate(v.w)) || toDate(v.v)) : v.v) : null; }
+        const o={ name:String(n.v).trim() }; for(const k in map){ const v=G.cell(rr,map[k]); o[k]= v? ((k==="doj"||k==="leftOn")? (v.v instanceof Date? v.v : (v.w && toDate(v.w)) || toDate(v.v)) : v.v) : null; }
+        if("category" in o) o.category = catOf(o.category) || null;
+        if("payType" in o) o.payType = ptOf(o.payType) || null;
+        if("rate" in o) o.rate = (o.rate===""||o.rate==null||isNaN(+o.rate)) ? null : +o.rate;
+        if("status" in o) o.status = norm(o.status).startsWith("LEFT") ? "left" : (o.status ? "active" : null);
+        if("email" in o) o.email = o.email==null ? null : String(o.email).trim().toLowerCase();
         res[norm(n.v)] = o; }
       return; } });
   return res;
@@ -748,16 +760,19 @@ function colsHTML(){
 }
 function renderFiles(){
   [["salary","Salary"],["nopf","Nopf"],["master","Master"]].forEach(([k,K])=>{
-    const f = state.files[k]; $("#drop"+K).classList.toggle("has", !!f);
+    const f = state.files[k]; if(!$("#drop"+K)) return; $("#drop"+K).classList.toggle("has", !!f);
     $("#fn"+K).innerHTML = f? `${esc(f)} <button class="link clear" type="button" data-clear="${k}">remove</button>` : "";
   });
-  $("#tplBtn").disabled = !state.emps.length;
+  if($("#tplBtn")) $("#tplBtn").disabled = !state.emps.length;
   const n = [];
+  const old = k => state.files[k] && !state.example && state.tplVer && (state.tplVer[k]||"") < CUR_TPL;
+  if(old("salary")) n.push(`<div class="notice warn"><b>${esc(state.files.salary)}</b> is from an older template. It can still be used this time; for next month, download the latest salary sheet here in Step 2.</div>`);
   if(state.example) n.push(`<div class="notice info"><b>Example data.</b> These are made-up employees so you can see how the tool works. Upload your own salary sheet to replace them.</div>`);
   if(state.parsed.salary){
     const P=state.parsed.salary; const nb = P.blocks.map(b=>`${b.rows.length} ${b.type==="pf"?"PF & ESI":"without PF/ESI"}`).join(" + ");
     n.push(`<div class="notice ok">Read <b>${esc(state.files.salary)}</b>: ${nb||"no"} employees${P.month?` · month detected: <b>${MONTHS[P.month.m-1]} ${P.month.y}</b>`:""}.</div>`);
   }
+  { const x = hook("extraNotices"); if(x) n.push(x); }
   state.blockers.forEach(h=>n.push(`<div class="notice err">${h}</div>`));
   state.notices.forEach(x=>n.push(`<div class="notice ${x.sev}">${x.html}</div>`));
   if(state.parsed.master){ const cnt = Object.keys(state.parsed.master).length; const matched = state.emps.filter(e=>state.parsed.master[norm(e.name)]).length;
@@ -877,11 +892,14 @@ function renderAll(){ renderSetup(); renderFiles(); renderReview(); renderGen();
 function refresh(){ buildEmployees(); renderFiles(); renderReview(); renderGen(); hook("onContext"); }
 
 /* ================= File loading ================= */
+function tplVersion(wb){ for(const sn of wb.SheetNames){ const ws=wb.Sheets[sn]; if(!ws) continue;
+  for(const k in ws){ if(k[0]==="!") continue; const v=ws[k] && ws[k].v; if(typeof v==="string"){ const m=v.match(/PSD-TPL-[\d.]+/); if(m) return m[0]; } } } return ""; }
 async function readFile(file){ const ab = await file.arrayBuffer(); return XLSX.read(ab, {type:"array", cellFormula:true, cellDates:true, cellNF:false}); }
 async function loadFile(kind, file){
   try{
     const wb = await readFile(file);
     if(state.example){ state.example=false; state.wb.salary=null; state.parsed.salary=null; state.files.salary=null; }
+    state.tplVer = state.tplVer || {}; state.tplVer[kind] = tplVersion(wb);
     if(kind==="master"){ state.parsed.master = parseMaster(wb); hook("onMaster", state.parsed.master); }
     else {
       state.wb[kind] = wb; const p = parseWorkbook(wb); state.parsed[kind] = p;
@@ -901,6 +919,40 @@ async function saveFile(filename, blob){
   if(dl){ try{ await dl.save({filename, data:blob}); return "saved"; }catch(err){ if(err && err.code==="declined") return "declined"; if(err && err.code==="rate_limited") return "busy"; if(!["unavailable","not_granted","capability_disabled","capability_removed"].includes(err&&err.code)) return "error:"+(err&&err.message||""); } }
   try{ const url = URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 30000); return "saved"; }
   catch(e){ return "error:"+e.message; }
+}
+
+/* ================= Filling an .xlsx template in the browser =================
+   Only the values of cells that already exist in the template are replaced, so formatting, formulas and drop-downs stay. */
+const xmlEsc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const xmlUnesc = s => String(s).replace(/&quot;/g,'"').replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&");
+const xlSerial = d => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899,11,30)) / 86400000);
+async function fillXlsx(url, edits){
+  const res = await fetch(url, { cache:"no-cache" });
+  if(!res.ok) throw new Error(`The template file ${url} was not found. Upload it to the templates folder on GitHub.`);
+  const zip = await JSZip.loadAsync(await res.arrayBuffer());
+  const wbx = await zip.file("xl/workbook.xml").async("string"), rels = await zip.file("xl/_rels/workbook.xml.rels").async("string");
+  for(const [sheet, cells] of Object.entries(edits)){
+    const tag = (wbx.match(/<sheet\b[^>]*>/g)||[]).find(t => xmlUnesc((t.match(/\bname="([^"]*)"/)||[])[1]||"")===sheet);
+    if(!tag) throw new Error(`Sheet “${sheet}” is missing in ${url}.`);
+    const rid = tag.match(/r:id="([^"]+)"/)[1];
+    const rel = (rels.match(/<Relationship\b[^>]*>/g)||[]).find(t => t.includes(`Id="${rid}"`));
+    let target = rel.match(/Target="([^"]+)"/)[1]; target = target.startsWith("/") ? target.slice(1) : "xl/"+target.replace(/^\.\//,"");
+    const byRow = {}; for(const ref in cells){ const r = +ref.match(/\d+$/)[0]; (byRow[r] = byRow[r]||{})[ref] = cells[ref]; }
+    let x = await zip.file(target).async("string");
+    x = x.replace(/<row\b[^>]*\br="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g, (row, rn) => {
+      const ed = byRow[+rn]; if(!ed) return row;
+      for(const ref in ed){ const val = ed[ref];
+        const re = new RegExp(`<c r="${ref}"([^>]*?)(?:\\/>|>[\\s\\S]*?<\\/c>)`);
+        const m = row.match(re); if(!m) continue;
+        const attrs = m[1].replace(/\s+t="[^"]*"/g, "").replace(/\s*\/$/, "");
+        const cell = (val==null || val==="") ? `<c r="${ref}"${attrs}/>`
+          : typeof val==="number" ? `<c r="${ref}"${attrs}><v>${val}</v></c>`
+          : `<c r="${ref}"${attrs} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(val)}</t></is></c>`;
+        row = row.replace(re, () => cell); }
+      return row; });
+    zip.file(target, x);
+  }
+  return zip.generateAsync({ type:"blob", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
 /* ================= PDF generation ================= */
@@ -1068,7 +1120,7 @@ document.addEventListener("change", ev=>{
   else if(t.id==="pvLang") drawPreview();
   if(t.type==="file") t.value="";
 });
-["Salary","Nopf","Master"].forEach(K=>{ const d=$("#drop"+K); d.addEventListener("dragover",e=>{e.preventDefault(); d.classList.add("over");}); d.addEventListener("dragleave",()=>d.classList.remove("over")); d.addEventListener("drop",e=>{ e.preventDefault(); d.classList.remove("over"); const f=e.dataTransfer.files[0]; if(f) loadFile(K==="Salary"?"salary":K==="Nopf"?"nopf":"master", f); }); });
+["Salary","Nopf","Master"].forEach(K=>{ const d=$("#drop"+K); if(!d) return; d.addEventListener("dragover",e=>{e.preventDefault(); d.classList.add("over");}); d.addEventListener("dragleave",()=>d.classList.remove("over")); d.addEventListener("drop",e=>{ e.preventDefault(); d.classList.remove("over"); const f=e.dataTransfer.files[0]; if(f) loadFile(K==="Salary"?"salary":K==="Nopf"?"nopf":"master", f); }); });
 $("#pvDlg").addEventListener("click", e=>{ if(e.target.id==="pvDlg") $("#pvDlg").close(); });
 window.addEventListener("resize", ()=>{ if($("#pvDlg").open) drawPreview(); });
 

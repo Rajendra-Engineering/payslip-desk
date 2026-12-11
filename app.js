@@ -10,7 +10,7 @@ const KEEP_MONTHS = 12;
 let DB = null;                 // data adapter (Firebase or in-memory mock for local testing)
 const me = { email:"", name:"", role:"" };   // role: main | owner | manager
 const cache = { masters:{}, monthDoc:null, ctxKey:"", mailer:{}, users:[], months:[], logs:[], payMail:{}, pending:[] };
-const ui = { tab:"payslips", finalAsk:false, recBusy:null, recMsg:"", archive:null, peopleMsg:"", coMsg:"" };
+const ui = { emp:{ filter:"active", edit:null, leftAsk:null, delAsk:null, msg:"" }, tpl:null, tab:"payslips", finalAsk:false, recBusy:null, recMsg:"", archive:null, peopleMsg:"", coMsg:"" };
 
 const H = window.PSD_HOOKS;
 const $ = s => document.querySelector(s);
@@ -61,7 +61,9 @@ function mockAdapter(kind){
     if(s[0]==="logs") return op!=="del" ? (op==="add" ? d.by===email : owner()) : owner();
     if(s[0]==="companies"){
       if(s.length===2) return owner();
-      if(["employees","prefs","colmap"].includes(s[2])) return true;
+      if(s[2]==="employees"){ if(op==="del") return owner(); if(owner()) return true; const cur = W[p]||{};
+        return ["rate","payType"].every(k => !d || !(k in d) || (d[k]==null && cur[k]==null) || d[k]===cur[k]); }
+      if(["prefs","colmap"].includes(s[2])) return true;
       if(s[2]==="months"){
         const mp = s.slice(0,4).join("/"); const cur = W[mp];
         if(s.length===4){ if(op==="del") return owner(); if(!cur) return true; if(owner() || cur.status!=="final") return true; return !!d && Object.keys(d).every(k=>["mailReq","mailPending"].includes(k)); }
@@ -95,18 +97,65 @@ H.onOver = (k, v) => { const [co, n] = k.split(":"); DB.set(`companies/${co}/pre
 H.onMo = (k, v) => { const [co, ym, n] = k.split(":"); if(cache.monthDoc && cache.monthDoc.status==="final"){ toast("This month is Final, so changes are not saved.", true); return; }
   DB.set(`companies/${co}/months/${ym}`, { status:"open", mo:{ [n]: v } }).catch(fail("Could not save")); };
 H.onColmap = (co, map) => { DB.set(`companies/${co}/colmap/map`, { map: map||{} }, false).catch(fail("Could not save the column choice")); };
+/* Employee details saved for everyone. Blank cells never wipe a saved name, category, pay type, salary, status or email.
+   A manager's salary / pay type change waits for an owner's approval (pendingRate). */
+const KEEP_IF_BLANK = ["name","category","payType","rate","status","email"];
+const PT_LABEL = { fixed:"Fixed", ot:"OT", daily:"Daily" };
+function masterOps(co, map, how){
+  const cur = cache.masters[co] || {}; const ops = []; let pend = 0; const at = new Date().toISOString();
+  const mm = Object.assign({}, cur);
+  Object.entries(map).forEach(([n, o]) => {
+    const old = cur[n] || {}; const d = {};
+    for(const k in o){ let v = o[k]; if(v===undefined) continue; if(v instanceof Date) v = v.toISOString();
+      if(KEEP_IF_BLANK.includes(k) && (v==null || v==="")) continue; d[k] = v; }
+    if(!isOwner()){ const ch = {};
+      ["rate","payType"].forEach(k => { if(k in d){ if(d[k]!==(old[k]??null)) ch[k] = d[k]; delete d[k]; } });
+      if(Object.keys(ch).length){ d.pendingRate = Object.assign({ rate:old.rate??null, payType:old.payType??null }, ch, { by:me.email, name:me.name, at }); pend++; } }
+    if(!old.status && !d.status) d.status = "active";
+    if(!Object.keys(d).length) return;
+    ops.push({ p:`companies/${co}/employees/${n}`, d });
+    const nd = Object.assign({}, d); ["doj","leftOn"].forEach(k=>{ if(typeof nd[k]==="string") nd[k] = new Date(nd[k]); });
+    mm[n] = Object.assign({}, old, nd);
+  });
+  return { ops, mm, pend };
+}
 H.onMaster = (map) => {
-  const co = state.company; const ops = [];
-  Object.entries(map).forEach(([n, o]) => { const d = {}; for(const k in o){ const v=o[k]; if(k==="email" && (v==null || String(v).trim()==="")) continue; d[k] = v instanceof Date ? v.toISOString() : (v==null ? null : (k==="email"? String(v).trim().toLowerCase() : v)); } ops.push({ p:`companies/${co}/employees/${n}`, d }); });
-  const mm = Object.assign({}, cache.masters[co]||{});
-  Object.entries(map).forEach(([n, o]) => { const keep = mm[n] && mm[n].email; mm[n] = Object.assign({}, mm[n]||{}, o); if((o.email==null || String(o.email).trim()==="") && keep) mm[n].email = keep; else if(o.email) mm[n].email = String(o.email).trim().toLowerCase(); });
-  cache.masters[co] = mm;
-  state.parsed.master = cache.masters[co];
-  DB.batch(ops).then(()=>{ toast(`Saved details of ${ops.length} employees for everyone.`); state.files.master = `Saved details · ${Object.keys(cache.masters[co]).length} employees`; renderFiles(); }).catch(fail("Could not save employee details"));
+  const co = state.company; const { ops, mm, pend } = masterOps(co, map);
+  cache.masters[co] = mm; state.parsed.master = mm;
+  if(!ops.length) return;
+  DB.batch(ops).then(()=>{ toast(`Saved details of ${ops.length} employees for everyone.${pend? ` ${pend} salary/pay type change${pend>1?"s wait":" waits"} for an owner's approval.`:""}`);
+      state.files.master = `Saved details · ${Object.keys(mm).length} employees`; renderFiles(); renderTplBox(); if(ui.tab==="employees") renderEmployees(); renderTabs();
+      if(pend) DB.add("logs", { co, action:"rateRequest", by:me.email, name:me.name, at:new Date().toISOString(), count:pend }).catch(()=>{}); })
+    .catch(fail("Could not save employee details"));
 };
-H.onCompany = () => { useMaster(); setTimeout(()=>{ renderTabs(); if(ui.tab==="records") loadRecords(); }, 0); };
+/* After a salary sheet is read: fill gaps in the employee list from it (name, category, pay type, order; salary only by owners). */
+function syncFromSalary(){
+  if(state.example || !state.emps.length) return;
+  const co = state.company, m = cache.masters[co] || {}; const map = {};
+  state.emps.forEach(e => { const n = norm(e.name), x = m[n]; if(!x) return; const o = {};
+    if(!x.name) o.name = e.name; if(!x.category) o.category = e.group; if(!x.payType && e.payType) o.payType = PT_LABEL[e.payType];
+    if(x.sheetRow == null || x.sheetRow !== (e.group==="pf"?0:1000)+e.row) o.sheetRow = (e.group==="pf"?0:1000)+e.row;
+    if(x.rate==null && e.rate>0 && isOwner()) o.rate = e.rate;
+    if(Object.keys(o).length) map[n] = o; });
+  if(!Object.keys(map).length) return;
+  const { ops, mm } = masterOps(co, map); cache.masters[co] = mm; state.parsed.master = mm;
+  if(ops.length) DB.batch(ops).catch(()=>{});
+}
+H.extraNotices = () => {
+  if(state.example || !state.emps.length) return "";
+  const co = state.company, m = cache.masters[co] || {}; const out = [];
+  const fresh = state.emps.filter(e => !m[norm(e.name)]);
+  if(fresh.length) out.push(`<div class="notice warn"><b>${fresh.length} ${fresh.length>1?"people are":"person is"} not in Employee details:</b> ${fresh.slice(0,10).map(e=>esc(e.name)).join(", ")}${fresh.length>10?"…":""}. <button class="btn sm" type="button" data-act="empAddFromSheet">Add ${fresh.length>1?"them":"them"} to Employee details</button><div class="hint">Their category, pay type and salary are taken from this sheet${isOwner()?"":" (salary and pay type wait for an owner's approval)"}. Fill in email and the rest under Employees.</div></div>`);
+  const diff = state.emps.filter(e => { const x = m[norm(e.name)]; return x && x.rate>0 && e.rate>0 && Math.abs(x.rate - e.rate) > 0.5; });
+  if(diff.length) out.push(`<div class="notice info"><b>Salary in this sheet differs from Employee details</b> for ${diff.slice(0,8).map(e=>`${esc(e.name)} (sheet ₹${Number(e.rate).toLocaleString("en-IN")}, details ₹${Number(m[norm(e.name)].rate).toLocaleString("en-IN")})`).join(", ")}${diff.length>8?"…":""}. If it's a raise, update it under Employees so next month's sheet has it.</div>`);
+  const left = state.emps.filter(e => { const x = m[norm(e.name)]; return x && x.status==="left" && x.leftOn && new Date(x.leftOn) < new Date(state.y, state.m-1, 1); });
+  if(left.length) out.push(`<div class="notice warn">Marked as left before ${esc(MONTHS[state.m-1])}: ${left.map(e=>esc(e.name)).join(", ")}. Check the sheet, or mark them active again under Employees.</div>`);
+  return out.join("");
+};
+H.onCompany = () => { useMaster(); setTimeout(()=>{ renderTabs(); renderTplBox(); if(ui.tab==="records") loadRecords(); if(ui.tab==="employees"){ ui.emp.edit=null; renderEmployees(); } }, 0); };
 H.onContext = () => { if(state.example) return; const key = `${state.company}:${curYm()}`; if(key===cache.ctxKey) return; cache.ctxKey = key; loadMonth(state.company, curYm()); };
 H.onSalaryLoaded = () => { if(state.example) return; const ym=curYm(), co=state.company;
+  syncFromSalary();
   setTimeout(async ()=>{ await loadMonth(co, ym); const md = cache.monthDoc;
     if(md && md.status==="final") return;
     DB.set(`companies/${co}/months/${ym}`, { status:"open", lock:{ by:me.email, name:me.name, at:new Date().toISOString() } }).catch(()=>{}); }, 0); };
@@ -168,18 +217,35 @@ async function loadShared(){
     (await DB.list(`companies/${co}/prefs`)).forEach(p => { const {id, ...v} = p; state.over[`${co}:${id}`] = v; });
     const cm = await DB.get(`companies/${co}/colmap/map`); if(cm && cm.map) state.colmap[co] = cm.map;
     const emps = await DB.list(`companies/${co}/employees`); const m = {};
-    emps.forEach(x => { const {id, ...v} = x; if(v.doj) v.doj = new Date(v.doj); m[id] = v; }); cache.masters[co] = m;
+    emps.forEach(x => { const {id, ...v} = x; if(v.doj) v.doj = new Date(v.doj); if(v.leftOn) v.leftOn = new Date(v.leftOn); m[id] = v; }); cache.masters[co] = m;
+    if(Object.values(m).some(v => !v.name || !v.category)) await backfillFromRecords(co).catch(()=>{});
   }
+}
+
+/* Older saved details have no name/category/pay type/salary: take them from the latest saved payslips once. */
+async function backfillFromRecords(co){
+  const months = (await DB.list(`companies/${co}/months`)).filter(x=>x.run).sort((a,b)=> a.id<b.id?1:-1); if(!months.length) return;
+  const recs = (await DB.list(`companies/${co}/months/${months[0].id}/records`)).filter(r => r.run===months[0].run);
+  const m = cache.masters[co]; const map = {};
+  recs.forEach(r => { const n = norm(r.name); const x = m[n]; const o = {};
+    if(!x){ o.name = r.name; o.category = r.group; if(r.payType) o.payType = PT_LABEL[r.payType]; if(isOwner() && r.rate>0) o.rate = r.rate; o.sheetRow = (r.group==="pf"?0:1000) + (r.order||0); map[n] = o; return; }
+    if(!x.name) o.name = r.name; if(!x.category) o.category = r.group; if(!x.payType && r.payType) o.payType = PT_LABEL[r.payType];
+    if(x.rate==null && r.rate>0 && isOwner()) o.rate = r.rate; if(x.sheetRow==null) o.sheetRow = (r.group==="pf"?0:1000) + (r.order||0);
+    if(Object.keys(o).length) map[n] = o; });
+  const { ops, mm } = masterOps(co, map); cache.masters[co] = mm;
+  if(ops.length) await DB.batch(ops);
 }
 
 /* ---------------- Tabs ---------------- */
 function renderTabs(){
   // Managers only see Payslips and Records; People and Company details (incl. the archive email) are for owners.
-  const tabs = [["payslips","Payslips"],["records","Records"]].concat(isOwner()? [["people","People"],["company","Company details"]] : []);
+  const tabs = [["payslips","Payslips"],["records","Records"],["employees","Employees"]].concat(isOwner()? [["people","People"],["company","Company details"]] : []);
   if(!tabs.some(([k])=>k===ui.tab)) ui.tab = "payslips";
-  const badge = k => k==="records" && isOwner() && cache.pending.length ? ` <span class="pill act" title="Waiting for your approval">${cache.pending.length}</span>` : "";
+  const ratePend = Object.values(cache.masters).reduce((s,m)=> s + Object.values(m||{}).filter(x=>x.pendingRate).length, 0);
+  const badge = k => (k==="records" && isOwner() && cache.pending.length) ? ` <span class="pill act" title="Waiting for your approval">${cache.pending.length}</span>`
+    : (k==="employees" && isOwner() && ratePend) ? ` <span class="pill act" title="Salary changes waiting for your approval">${ratePend}</span>` : "";
   $("#tabs").innerHTML = tabs.map(([k,t])=>`<button type="button" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab===k}">${t}${badge(k)}</button>`).join("");
-  ["payslips","records","people","company"].forEach(k => $("#tab-"+k).hidden = ui.tab!==k);
+  ["payslips","records","employees","people","company"].forEach(k => $("#tab-"+k).hidden = ui.tab!==k);
   $("#who").innerHTML = `<span class="role ${me.role}">${me.role==="main"?"Main owner":me.role==="owner"?"Owner":"Manager"}</span><span class="em">${esc(me.email)}</span><button class="btn sm" type="button" data-act="signOut">Sign out</button>`;
 }
 function coSeg(){ return `<div class="seg" role="group" aria-label="Company">${Object.entries(COMPANIES).map(([k,c])=>`<button type="button" data-co="${k}" aria-pressed="${state.company===k}">${esc(c.name)}</button>`).join("")}</div>`; }
@@ -214,7 +280,7 @@ function renderRecords(){
   const arch = (ui.archive && ui.archive.co===co ? archiveBox() : "") + (ui.mail && ui.mail.co===co ? mailBox() : "");
   const pend = isOwner() ? cache.pending.map(p=>`<div class="notice warn" style="margin-bottom:12px"><b>${esc(p.req.name||p.req.by)}</b> asked to email the ${esc(ymLabel(p.ym))} payslips of ${esc(COMPANIES[p.co].name)} to ${esc(p.req.count)} employee${p.req.count==1?"":"s"} (${esc(when(p.req.at))}). <button class="btn sm primary" type="button" data-act="mailOpen" data-co="${p.co}" data-ym="${p.ym}">Review and approve</button></div>`).join("") : "";
   const remade = ui.remade && ui.remade.co===co ? `<div class="finalbox"><div><b>${esc(ymLabel(ui.remade.ym))}: ${ui.remade.count} payslips made again from the saved records.</b></div><div class="row"><button class="btn primary" type="button" data-act="saveRemakeZip">Save payslips (.zip)</button><button class="btn" type="button" data-act="saveRemakeAll">Save print file (one PDF)</button></div></div>` : "";
-  const logs = cache.logs.map(l=>`<tr><td>${esc(when(l.at))}</td><td>${esc(l.name||l.by)}</td><td>${esc({made:"Made payslips",final:"Marked Final",reopen:"Reopened",archived:"Archived and deleted",remade:"Re-made payslips",emailed:"Emailed payslips",mailRequest:"Asked to email payslips",mailRejected:"Rejected emailing",mailTest:"Sent test emails"}[l.action]||l.action)}</td><td>${esc(l.month?ymLabel(l.month):"")}</td><td class="n">${l.count!=null?esc(l.count):""}</td><td class="n">${l.total!=null?"₹"+Number(l.total).toLocaleString("en-IN"):""}</td></tr>`).join("");
+  const logs = cache.logs.map(l=>`<tr><td>${esc(when(l.at))}</td><td>${esc(l.name||l.by)}</td><td>${esc({empAdd:"Added employees",empEdit:"Changed employee details",empLeft:"Marked as left",empActive:"Marked active again",empDelete:"Deleted employee",rateRequest:"Asked to change salary",rateApproved:"Approved salary change",rateRejected:"Rejected salary change",made:"Made payslips",final:"Marked Final",reopen:"Reopened",archived:"Archived and deleted",remade:"Re-made payslips",emailed:"Emailed payslips",mailRequest:"Asked to email payslips",mailRejected:"Rejected emailing",mailTest:"Sent test emails"}[l.action]||l.action)}</td><td>${esc(l.month?ymLabel(l.month):"")}</td><td class="n">${l.count!=null?esc(l.count):""}</td><td class="n">${l.total!=null?"₹"+Number(l.total).toLocaleString("en-IN"):""}</td></tr>`).join("");
   $("#recBody").innerHTML = `
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">${coSeg()}<span class="hint">Final months are kept for ${KEEP_MONTHS} months, then archived by email and deleted.</span></div>
     ${due.length && isOwner()? `<div class="notice warn" style="margin-bottom:12px"><b>${due.length} month${due.length>1?"s are":" is"} older than ${KEEP_MONTHS} months:</b> ${due.map(m=>esc(ymLabel(m.id))).join(", ")}. Archive ${due.length>1?"them":"it"} to ${esc(archiveTo())} and delete from the tool.</div>`:""}
@@ -429,9 +495,124 @@ async function decideRequest(status, note){
   cache.pending = cache.pending.filter(p => !(p.co===M.co && p.ym===M.ym)); renderTabs();
 }
 
+/* ---------------- Templates (Step 2) ---------------- */
+const CAT_LABEL = { pf:"PF & ESI", nopf:"Without PF & ESI" };
+const empList = co => Object.entries(cache.masters[co]||{}).map(([id,x]) => Object.assign({ id }, x));
+const empName = x => x.name || x.id;
+const byOrder = (a,b) => ((a.sheetRow ?? 1e6) - (b.sheetRow ?? 1e6)) || empName(a).localeCompare(empName(b));
+const inMonth = (x, y, m) => x.status!=="left" || (x.leftOn && new Date(x.leftOn) >= new Date(y, m-1, 1));
+function tplDefault(){ const d = new Date(); d.setDate(1); if(new Date().getDate() <= 20) d.setMonth(d.getMonth()-1); return { y:d.getFullYear(), m:d.getMonth()+1 }; }
+function renderTplBox(){
+  const box = $("#tplBox"); if(!box) return;
+  if(!ui.tpl) ui.tpl = tplDefault();
+  const co = state.company, c = COMPANIES[co]; const list = empList(co).filter(x => inMonth(x, ui.tpl.y, ui.tpl.m));
+  const pf = list.filter(x => (x.category||"pf")==="pf").length, np = list.length - pf;
+  box.innerHTML = `<b>Download for ${esc(c.name)}:</b>
+    <label class="hint" for="tplMonth">Month</label><select id="tplMonth">${MONTHS.map((n,i)=>`<option value="${i+1}" ${i+1===ui.tpl.m?"selected":""}>${n}</option>`).join("")}</select>
+    <input id="tplYear" type="number" min="2025" max="2100" value="${ui.tpl.y}" aria-label="Year" style="width:90px">
+    <button class="btn sm primary" type="button" data-act="dlSalary" ${list.length?"":"disabled"}>Salary sheet (.xlsx)</button>
+    <button class="btn sm" type="button" data-act="dlDetails">Employee details (.xlsx)</button>
+    <span class="hint">${list.length? `Filled with ${pf} PF &amp; ESI and ${np} without PF &amp; ESI employees, month already set.` : "No employees saved yet: upload Employee details or a salary sheet first."} Latest template: ${esc(CUR_TPL.replace("PSD-TPL-",""))}.</span>`;
+}
+async function downloadSalarySheet(){
+  const co = state.company, c = COMPANIES[co]; const y = +$("#tplYear").value, m = +$("#tplMonth").value; ui.tpl = { y, m };
+  const list = empList(co).filter(x => inMonth(x, y, m)).sort(byOrder);
+  const groups = { "PF & ESI": list.filter(x => (x.category||"pf")==="pf"), "Without PF & ESI": list.filter(x => x.category==="nopf") };
+  const edits = { "Settings": { B3:MONTHS[m-1], B4:y } }; const over = [];
+  for(const [sheet, rows] of Object.entries(groups)){ edits[sheet] = {};
+    rows.slice(0, 60).forEach((x, i) => { const r = 5+i; edits[sheet][`B${r}`] = empName(x); edits[sheet][`C${r}`] = x.payType || ""; edits[sheet][`D${r}`] = x.rate>0 ? +x.rate : ""; });
+    if(rows.length > 60) over.push(`${sheet}: ${rows.length - 60}`); }
+  try{ const blob = await fillXlsx(`templates/${c.code}_Salary_Template.xlsx`, edits);
+    await saveFile(`${c.code}_Salary_${MONTHS[m-1]}_${y}.xlsx`, blob);
+    toast(over.length ? `Downloaded. The sheet holds 60 people per sheet; left out – ${over.join(", ")}.` : `Downloaded the ${MONTHS[m-1]} ${y} salary sheet for ${c.name}.`, !!over.length); }
+  catch(e){ fail("Could not make the salary sheet")(e); }
+}
+async function downloadDetails(){
+  const co = state.company, c = COMPANIES[co];
+  const list = empList(co).sort((a,b)=> ((a.status==="left")-(b.status==="left")) || (((a.category||"pf")==="pf"?0:1) - ((b.category||"pf")==="pf"?0:1)) || byOrder(a,b));
+  const ed = { A1:c.legal || c.name }; const ser = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? xlSerial(d) : ""; };
+  list.slice(0, 200).forEach((x, i) => { const r = 5+i;
+    Object.assign(ed, { [`A${r}`]:empName(x), [`B${r}`]:CAT_LABEL[x.category||"pf"], [`C${r}`]:x.payType||"", [`D${r}`]: x.rate>0? +x.rate : "", [`E${r}`]: x.empId!=null? String(x.empId):"",
+      [`F${r}`]:x.desig||"", [`G${r}`]:ser(x.doj), [`H${r}`]: x.uan!=null? String(x.uan):"", [`I${r}`]: x.esiNo!=null? String(x.esiNo):"", [`J${r}`]: (x.lang||"").toUpperCase(),
+      [`K${r}`]:x.email||"", [`L${r}`]: x.advBal!=null && x.advBal!=="" ? +x.advBal : "", [`M${r}`]: x.status==="left"?"Left":"Active", [`N${r}`]:ser(x.leftOn) }); });
+  try{ const blob = await fillXlsx(`templates/${c.code}_Employee_Details_Template.xlsx`, { "Employee details": ed });
+    await saveFile(`${c.code}_Employee_Details.xlsx`, blob); toast(`Downloaded Employee details for ${c.name} (${list.length} people).`); }
+  catch(e){ fail("Could not make the Employee details file")(e); }
+}
+
+/* ---------------- Employees tab ---------------- */
+const fmtD = v => { if(!v) return ""; const d = new Date(v); return isNaN(d)? "" : d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}); };
+const isoDay = v => { if(!v) return ""; const d = new Date(v); if(isNaN(d)) return ""; return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const rupee = v => v>0 ? "₹"+Number(v).toLocaleString("en-IN") : "—";
+function empForm(x){
+  const isNew = !x; x = x || { category:"pf", payType:"OT", lang:"en" };
+  const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k,l])=>`<option value="${esc(k)}" ${String(v||"")===k?"selected":""}>${esc(l)}</option>`).join("")}</select>`;
+  const f = (id, label, html, cls) => `<div class="field${cls?" "+cls:""}"><label for="${id}">${label}</label>${html}</div>`;
+  const inp = (id, v, type, ph) => `<input type="${type||"text"}" id="${id}" value="${esc(v==null?"":v)}" ${ph?`placeholder="${esc(ph)}"`:""}>`;
+  const pendNote = !isOwner() ? `<div class="hint full">Salary and pay type changes are sent to an owner for approval.</div>` : "";
+  return `<div class="empform" id="empForm">
+    ${isNew? f("ef_name","Name (as on the salary sheet)", inp("ef_name","","text","e.g. K.GOKUL"), "full") : `<div class="full"><b>${esc(empName(x))}</b></div>`}
+    ${f("ef_category","Category", sel("ef_category", [["pf","PF & ESI"],["nopf","Without PF & ESI"]], x.category||"pf"))}
+    ${f("ef_payType","Pay type", sel("ef_payType", [["Fixed","Fixed (no OT)"],["OT","OT"],["Daily","Daily (12-hour)"]], x.pendingRate&&x.pendingRate.payType || x.payType || "OT"))}
+    ${f("ef_rate","Salary (monthly) / daily rate ₹", inp("ef_rate", x.pendingRate&&x.pendingRate.rate || x.rate, "number"))}
+    ${f("ef_email","Email (for payslips)", inp("ef_email", x.email, "email", "name@gmail.com"))}
+    ${f("ef_lang","Language", sel("ef_lang", [["en","English"],["ta","English + Tamil"],["hi","English + Hindi"]], x.lang||"en"))}
+    ${f("ef_empId","Emp ID", inp("ef_empId", x.empId))}
+    ${f("ef_desig","Designation", inp("ef_desig", x.desig))}
+    ${f("ef_doj","Date of joining", inp("ef_doj", isoDay(x.doj), "date"))}
+    ${f("ef_uan","UAN", inp("ef_uan", x.uan))}
+    ${f("ef_esiNo","ESI no.", inp("ef_esiNo", x.esiNo))}
+    ${f("ef_advBal","Advance balance ₹", inp("ef_advBal", x.advBal, "number"))}
+    ${pendNote}
+    <div class="row full"><button class="btn primary sm" type="button" data-act="empSave" data-id="${isNew?"":esc(x.id)}">${isNew?"Add employee":"Save"}</button><button class="btn sm" type="button" data-act="empCancel">Cancel</button></div></div>`;
+}
+function renderEmployees(){
+  const body = $("#empBody"); if(!body) return;
+  const co = state.company, U = ui.emp; const all = empList(co);
+  const act = all.filter(x=>x.status!=="left"), left = all.filter(x=>x.status==="left"), pend = all.filter(x=>x.pendingRate);
+  const shown = (U.filter==="left"? left : U.filter==="all"? all : act).sort((a,b)=> (((a.category||"pf")==="pf"?0:1) - ((b.category||"pf")==="pf"?0:1)) || byOrder(a,b));
+  const seg = [["active",`Active (${act.length})`],["left",`Left (${left.length})`],["all",`All (${all.length})`]].map(([k,l])=>`<button type="button" data-act="empFilter" data-f="${k}" aria-pressed="${U.filter===k}">${l}</button>`).join("");
+  const pendBox = pend.length ? `<div class="notice warn" style="margin:12px 0"><b>${isOwner()? "Salary changes waiting for your approval" : "Waiting for an owner's approval"}</b>
+    ${pend.map(x=>{ const p = x.pendingRate; const parts = [];
+      if((p.rate??null)!==(x.rate??null)) parts.push(`salary ${rupee(x.rate)} → <b>${rupee(p.rate)}</b>`);
+      if((p.payType??null)!==(x.payType??null)) parts.push(`pay type ${esc(x.payType||"—")} → <b>${esc(p.payType||"—")}</b>`);
+      return `<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px"><span><b>${esc(empName(x))}</b>: ${parts.join(", ")||"no change"} <span class="hint">· asked by ${esc(p.name||p.by)}, ${esc(when(p.at))}</span></span>${isOwner()? `<span class="row" style="gap:6px"><button class="btn sm primary" type="button" data-act="rateApprove" data-id="${esc(x.id)}">Approve</button><button class="btn sm" type="button" data-act="rateReject" data-id="${esc(x.id)}">Reject</button></span>`:""}</div>`; }).join("")}</div>` : "";
+  const rows = shown.map(x => {
+    const isLeft = x.status==="left"; const acts = [];
+    acts.push(`<button class="btn sm" type="button" data-act="empEdit" data-id="${esc(x.id)}">Edit</button>`);
+    if(isLeft) acts.push(`<button class="btn sm" type="button" data-act="empActive" data-id="${esc(x.id)}">Mark active</button>`);
+    else acts.push(U.leftAsk===x.id ? `<input type="date" id="leftDate" value="${isoDay(new Date())}" aria-label="Date of leaving"><button class="btn sm primary" type="button" data-act="empLeftDo" data-id="${esc(x.id)}">Confirm left</button>` : `<button class="btn sm" type="button" data-act="empLeft" data-id="${esc(x.id)}">Mark as left</button>`);
+    if(isOwner()) acts.push(`<button class="btn sm" type="button" data-act="empDelete" data-id="${esc(x.id)}">${U.delAsk===x.id?"Click again to delete":"Delete"}</button>`);
+    const row = `<tr class="${isLeft?"left":""}"><td><b>${esc(empName(x))}</b>${x.empId||x.desig?`<div class="hint">${esc([x.empId,x.desig].filter(Boolean).join(" · "))}</div>`:""}</td>
+      <td>${esc(CAT_LABEL[x.category||"pf"])}</td><td>${esc(x.payType||"—")}</td><td class="n">${rupee(x.rate)}${x.pendingRate?`<div class="hint">pending</div>`:""}</td>
+      <td>${x.email? esc(x.email) : `<span class="hint">— (print)</span>`}</td><td>${esc((x.lang||"en").toUpperCase())}</td>
+      <td>${isLeft? `<span class="pill off">Left</span><div class="hint">${esc(fmtD(x.leftOn))}</div>` : `<span class="pill ok">Active</span>`}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:nowrap">${acts.join("")}</div></td></tr>`;
+    return U.edit===x.id ? row + `<tr><td colspan="8">${empForm(x)}</td></tr>` : row; }).join("");
+  body.innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">${coSeg()}<div class="seg" role="group" aria-label="Show">${seg}</div></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn primary sm" type="button" data-act="empNew">Add employee</button>
+      <button class="btn sm" type="button" data-act="dlDetails">Download Employee details (.xlsx)</button>
+      <label class="btn sm" style="cursor:pointer">Upload Employee details<input type="file" id="fMaster2" accept=".xlsx,.xls,.xlsm" hidden></label>
+      <span class="hint">People marked as left drop off next month's salary sheet; their past payslips stay in Records.</span></div>
+    ${U.msg? `<div class="notice info" style="margin:8px 0">${esc(U.msg)}</div>`:""}
+    ${pendBox}
+    ${U.edit==="new"? empForm(null) : ""}
+    <div class="tablewrap"><table class="rev"><thead><tr><th>Name</th><th>Category</th><th>Pay type</th><th class="n">Salary</th><th>Email</th><th>Lang</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="8" class="hint" style="padding:16px">${all.length? "No one in this list." : `No employees saved for ${esc(COMPANIES[co].name)} yet. Upload Employee details or a salary sheet, or add people here.`}</td></tr>`}</tbody></table></div>`;
+}
+async function saveEmp(id, d, logAction, msg){
+  const co = state.company; const { ops, mm, pend } = masterOps(co, { [id]: d });
+  try{ if(ops.length) await DB.batch(ops); cache.masters[co] = mm; state.parsed.master = mm;
+    if(logAction) DB.add("logs", { co, action: pend? "rateRequest" : logAction, by:me.email, name:me.name, at:new Date().toISOString(), count:1 }).catch(()=>{});
+    ui.emp.msg = msg + (pend? " The salary / pay type change was sent to an owner for approval." : ""); }
+  catch(e){ fail("Could not save")(e); }
+  ui.emp.edit = null; ui.emp.leftAsk = null; renderEmployees(); renderTabs(); renderTplBox(); refresh();
+}
+
 /* ---------------- Actions ---------------- */
 const ACTIONS = {
-  tab: t => { if(!isOwner() && (t.dataset.tab==="people" || t.dataset.tab==="company")) return; ui.tab = t.dataset.tab; ui.recMsg = ""; ui.clearLogAsk = false; renderTabs(); if(ui.tab==="records") loadRecords(); if(ui.tab==="people") loadPeople(); if(ui.tab==="company") renderCompany(); window.scrollTo(0,0); },
+  tab: t => { if(!isOwner() && (t.dataset.tab==="people" || t.dataset.tab==="company")) return; ui.tab = t.dataset.tab; ui.recMsg = ""; ui.clearLogAsk = false; renderTabs(); if(ui.tab==="records") loadRecords(); if(ui.tab==="employees"){ ui.emp.edit=null; ui.emp.msg=""; renderEmployees(); } if(ui.tab==="people") loadPeople(); if(ui.tab==="company") renderCompany(); window.scrollTo(0,0); },
   goRecords: () => ACTIONS.tab({dataset:{tab:"records"}}),
   signOut: () => DB.signOut(),
   finalAsk: () => { ui.finalAsk = true; renderGen(); },
@@ -567,6 +748,57 @@ const ACTIONS = {
     try{ await callMailer(cfg.url, { token:payToken(co), to:cfg.replyTo, name:cfg.name, replyTo:cfg.replyTo, subject:`Payslip Desk test – ${COMPANIES[co].name}`, body:`This is a test from Payslip Desk, sent by ${me.email}. Payslip emails for ${COMPANIES[co].name} will come from this Gmail, with the sender name “${cfg.name}”.`, files:[] });
       ui.coMsg = `Test email sent to ${cfg.replyTo}. Check that it arrived from the right Gmail.`; }
     catch(e){ ui.coMsg = "Test failed: "+(e.message||e); } renderCompany(); },
+  dlSalary: () => downloadSalarySheet(),
+  dlDetails: () => downloadDetails(),
+  empFilter: t => { ui.emp.filter = t.dataset.f; renderEmployees(); },
+  empNew: () => { ui.emp.edit = "new"; ui.emp.msg = ""; renderEmployees(); const n = $("#ef_name"); if(n) n.focus(); },
+  empEdit: t => { ui.emp.edit = t.dataset.id; ui.emp.msg = ""; renderEmployees(); },
+  empCancel: () => { ui.emp.edit = null; renderEmployees(); },
+  empSave: async t => {
+    const co = state.company; const v = id => (($("#"+id)||{}).value||"").trim(); const isNew = !t.dataset.id;
+    const name = isNew ? v("ef_name").replace(/\s+/g," ").toUpperCase() : null; const id = isNew ? norm(name) : t.dataset.id;
+    if(isNew && !id){ toast("Enter the name.", true); return; }
+    if(isNew && (cache.masters[co]||{})[id]){ toast(`${name} is already in the list${(cache.masters[co][id].status==="left")?" (marked as left – use Mark active)":""}.`, true); return; }
+    const email = v("ef_email").toLowerCase(); if(email && !EMAIL_RE.test(email)){ toast(`“${email}” is not a full email address.`, true); return; }
+    const rate = v("ef_rate")==="" ? null : +v("ef_rate"); if(rate!=null && !(rate>=0)){ toast("Enter the salary as a number.", true); return; }
+    const d = { category:v("ef_category"), payType:v("ef_payType"), rate, email, lang:v("ef_lang"), empId:v("ef_empId")||null, desig:v("ef_desig")||null,
+      doj: v("ef_doj")? new Date(v("ef_doj")+"T12:00:00") : null, uan:v("ef_uan")||null, esiNo:v("ef_esiNo")||null, advBal: v("ef_advBal")===""? null : +v("ef_advBal") };
+    if(!email && !isNew) d.email = "";   // clearing an email is allowed from the form
+    if(isNew){ const maxRow = Math.max(0, ...empList(co).filter(x=>(x.category||"pf")===d.category).map(x=>x.sheetRow||0)); Object.assign(d, { name, status:"active", sheetRow:maxRow+1 }); }
+    if(!isNew && !email){ await DB.set(`companies/${co}/employees/${id}`, { email:"" }).catch(()=>{}); if(cache.masters[co][id]) cache.masters[co][id].email = ""; }
+    await saveEmp(id, d, isNew? "empAdd" : "empEdit", isNew? `Added ${name}.` : `Saved ${empName(cache.masters[co][id]||{id})}.`);
+  },
+  empLeft: t => { ui.emp.leftAsk = t.dataset.id; renderEmployees(); },
+  empLeftDo: async t => { const dv = ($("#leftDate")||{}).value; if(!dv){ toast("Pick the date of leaving.", true); return; }
+    const x = cache.masters[state.company][t.dataset.id]; await saveEmp(t.dataset.id, { status:"left", leftOn:new Date(dv+"T12:00:00") }, "empLeft", `${empName(Object.assign({id:t.dataset.id},x))} marked as left from ${fmtD(dv)}.`); },
+  empActive: async t => { const co = state.company, id = t.dataset.id;
+    try{ await DB.set(`companies/${co}/employees/${id}`, { status:"active", leftOn:null }); Object.assign(cache.masters[co][id], { status:"active", leftOn:null });
+      DB.add("logs", { co, action:"empActive", by:me.email, name:me.name, at:new Date().toISOString(), count:1 }).catch(()=>{}); ui.emp.msg = `${empName(Object.assign({id},cache.masters[co][id]))} is active again.`; }
+    catch(e){ fail("Could not update")(e); } renderEmployees(); renderTplBox(); },
+  empDelete: async t => { if(!isOwner()) return; const co = state.company, id = t.dataset.id;
+    if(ui.emp.delAsk!==id){ ui.emp.delAsk = id; renderEmployees(); return; } ui.emp.delAsk = null;
+    const nm = empName(Object.assign({id}, cache.masters[co][id]));
+    try{ await DB.del(`companies/${co}/employees/${id}`); delete cache.masters[co][id]; state.parsed.master = cache.masters[co];
+      DB.add("logs", { co, action:"empDelete", by:me.email, name:me.name, at:new Date().toISOString(), count:1 }).catch(()=>{}); ui.emp.msg = `Deleted ${nm} from the employee list. Past payslips stay in Records.`; }
+    catch(e){ fail("Could not delete")(e); } renderEmployees(); renderTabs(); renderTplBox(); refresh(); },
+  rateApprove: async t => { const co = state.company, id = t.dataset.id; const x = cache.masters[co][id]; const p = x && x.pendingRate; if(!p) return;
+    try{ await DB.set(`companies/${co}/employees/${id}`, { rate:p.rate??null, payType:p.payType??null, pendingRate:null }); Object.assign(x, { rate:p.rate??null, payType:p.payType??null, pendingRate:null });
+      DB.add("logs", { co, action:"rateApproved", by:me.email, name:me.name, at:new Date().toISOString(), count:1 }).catch(()=>{}); ui.emp.msg = `Approved the change for ${empName(Object.assign({id},x))}.`; }
+    catch(e){ fail("Could not approve")(e); } renderEmployees(); renderTabs(); renderTplBox(); refresh(); },
+  rateReject: async t => { const co = state.company, id = t.dataset.id; const x = cache.masters[co][id];
+    try{ await DB.set(`companies/${co}/employees/${id}`, { pendingRate:null }); x.pendingRate = null;
+      DB.add("logs", { co, action:"rateRejected", by:me.email, name:me.name, at:new Date().toISOString(), count:1 }).catch(()=>{}); ui.emp.msg = `Rejected the change for ${empName(Object.assign({id},x))}.`; }
+    catch(e){ fail("Could not reject")(e); } renderEmployees(); renderTabs(); },
+  empAddFromSheet: async () => {
+    const co = state.company, m = cache.masters[co] || {}; const fresh = state.emps.filter(e => !m[norm(e.name)]); if(!fresh.length) return;
+    const map = {}; fresh.forEach(e => { map[norm(e.name)] = { name:e.name, category:e.group, payType:PT_LABEL[e.payType] || (e.rateType==="daily"?"Daily":"OT"), rate:e.rate>0? e.rate : null,
+      status:"active", sheetRow:(e.group==="pf"?0:1000)+e.row, doj:e.doj||null, empId:e.empId??null, desig:e.desig??null, uan:e.uan??null, esiNo:e.esiNo??null }; });
+    const { ops, mm, pend } = masterOps(co, map);
+    try{ await DB.batch(ops); cache.masters[co] = mm; state.parsed.master = mm;
+      DB.add("logs", { co, action:"empAdd", by:me.email, name:me.name, at:new Date().toISOString(), count:ops.length }).catch(()=>{});
+      toast(`Added ${ops.length} to Employee details.${pend? " Their salary waits for an owner's approval.":""} Add their emails under Employees.`); }
+    catch(e){ fail("Could not add them")(e); } renderTabs(); renderTplBox(); refresh();
+  },
   rmUser: async t => { const em=t.dataset.email; if(ui.rmAsk!==em){ ui.rmAsk=em; renderPeople(); return; } ui.rmAsk=null;
     try{ await DB.del(`users/${em}`); ui.peopleMsg=`✓ Removed ${em}.`; }catch(e){ ui.peopleMsg = "Could not remove: "+(e.message||e); } loadPeople(); },
   mailTest: async () => { ui.coMsg="Sending test email…"; renderCompany();
@@ -616,12 +848,18 @@ async function start(){
     if(isOwner()) loadPending().then(()=>renderTabs());
     renderTabs(); useMaster();
     if(!started){ started=true; window.coreStart(); useMaster(); renderFiles(); }
+    renderTplBox();
   });
 }
+document.addEventListener("change", ev => {
+  const t = ev.target;
+  if(t.id==="fMaster2" && t.files[0]){ loadFile("master", t.files[0]).then(()=>{ ui.emp.msg = `Read ${t.files[0].name}.`; renderEmployees(); }); }
+  if(t.id==="tplMonth" || t.id==="tplYear"){ ui.tpl = { y:+$("#tplYear").value || ui.tpl.y, m:+$("#tplMonth").value || ui.tpl.m }; renderTplBox(); }
+});
 document.addEventListener("click", ev => {
   const t = ev.target.closest("#signIn, #signOutGate"); if(!t) return;
   if(t.id==="signIn") DB.signIn().catch(e=>{ if(e && e.code==="auth/popup-blocked") toast("The sign-in window was blocked. Allow pop-ups for this site and try again.", true); else if(e && e.code!=="auth/popup-closed-by-user") toast("Sign-in failed: "+(e.message||e), true); });
   else DB.signOut();
 });
-if(MOCK) window.__PSD = { get DB(){ return DB; }, cache, ui, me, renderRecords, renderPeople };
+if(MOCK) window.__PSD = { get DB(){ return DB; }, cache, ui, me, renderRecords, renderPeople, renderEmployees };
 start();

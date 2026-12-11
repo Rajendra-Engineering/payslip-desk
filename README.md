@@ -15,6 +15,7 @@ Monthly payslip checker and PDF maker for **Rajendra Engineering** and **RS Auto
 | `app.js` | Google login, roles, shared data, month lock / Final, records, archive |
 | `firebase-config.js` | Firebase project `payslip-desk-re` (not secret) |
 | `assets/` | Rajendra logo and icon |
+| `templates/` | Base Excel templates the tool fills in: `<CODE>_Salary_Template.xlsx` and `<CODE>_Employee_Details_Template.xlsx` (CODE = RE or RSA) |
 | `firestore.rules` | Security rules – paste into Firebase |
 | `apps-script/Code.gs` | Archive mailer – runs in the company Gmail |
 
@@ -40,6 +41,14 @@ Monthly payslip checker and PDF maker for **Rajendra Engineering** and **RS Auto
 | Print payslips with the tear-off office copy | ✓ | ✓ | ✓ |
 | Add / remove people | ✓ | ✓ | – |
 | Can be removed | never | by owners | by owners |
+
+## Employees and templates
+
+- **Employees tab** (owners and managers): the master list per company – category (PF & ESI / Without PF & ESI), pay type, salary, email, language, UAN, ESI no., joining date, status.
+  Add people, edit them, mark them as left (with the date) or active again. Owners can also delete. A manager's salary or pay type change waits for an owner's approval.
+- **Payslips → Step 2 → Download**: the **salary sheet** for any month comes ready – month set, every current employee listed on the right sheet with pay type and salary. People marked as left drop off from the month after they leave. The **Employee details** file holds the whole list for bulk changes; upload it back in Step 2 or on the Employees tab.
+- New names typed straight into a salary sheet are spotted on upload, with a button to add them to the list.
+- When a template changes, replace the file in `templates/` (same name). Uploads made from an older template show a reminder to download the latest.
 
 ## Emailing payslips
 

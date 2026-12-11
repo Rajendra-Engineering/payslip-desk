@@ -266,6 +266,11 @@ header.top .brand{display:flex;gap:14px;align-items:center;min-width:0}
 .slip.compact3 .cut{margin:0 -32px}
 .slip.compact3 .stub{gap:4px;padding:6px 10px}
 .slip.compact3 .stub .ss{padding-top:18px}
+.tplbox{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:1px dashed var(--line);border-radius:var(--r);padding:10px 12px;background:var(--bg)}
+.tplbox select,.tplbox input{width:auto}
+.empform{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:12px;border:1px solid var(--accent);border-radius:var(--r);background:var(--bg);margin:8px 0}
+.empform .full{grid-column:1/-1}
+tr.left td{color:var(--muted, #7A819B)}
 .slip .dispute{border:1.5px solid #E35A2B;border-radius:6px;padding:10px 14px;font-size:11px;line-height:1.5;background:#FFF8F4;display:grid;gap:4px}
 .slip .dispute .dt{font-weight:700;color:#172153;font-size:12px}
 .slip .dispute .rg{color:#3D4566}
@@ -348,25 +353,19 @@ header.top .brand{display:flex;gap:14px;align-items:center;min-width:0}
     <div class="drops">
       <div class="drop" id="dropSalary">
         <input type="file" id="fSalary" accept=".xlsx,.xls,.xlsm" aria-label="Salary Excel file">
-        <span class="t">Salary sheet (PF &amp; ESI)</span>
-        <span class="d">Your monthly “ESI and PF wages” Excel. If the “wages others” block is on the same sheet, it is read too.</span>
+        <span class="t">Salary sheet</span>
+        <span class="d">This month's salary file (PF &amp; ESI and Without PF &amp; ESI sheets in one file).</span>
         <span class="fn" id="fnSalary"></span>
-      </div>
-      <div class="drop" id="dropNopf">
-        <input type="file" id="fNopf" accept=".xlsx,.xls,.xlsm" aria-label="Without PF/ESI Excel file">
-        <span class="t">Without PF/ESI <span class="hint">(optional)</span></span>
-        <span class="d">New joiners and others paid without PF/ESI, if they are in a separate file.</span>
-        <span class="fn" id="fnNopf"></span>
       </div>
       <div class="drop" id="dropMaster">
         <input type="file" id="fMaster" accept=".xlsx,.xls,.xlsm" aria-label="Employee details Excel file">
-        <span class="t">Employee details <span class="hint">(optional)</span></span>
-        <span class="d">Joining date, language (EN/TA/HI), UAN, ESI no., designation, advance balance. Fill once, reuse every month.</span>
+        <span class="t">Employee details <span class="hint">(only when something changes)</span></span>
+        <span class="d">The master list: category, pay type, salary, email, language, UAN, ESI no., joining date, status. Saved for everyone.</span>
         <span class="fn" id="fnMaster"></span>
       </div>
     </div>
-    <div class="row" style="margin-top:12px">
-      <button class="btn sm" type="button" id="tplBtn" disabled>Download employee details template (.xlsx)</button>
+    <div id="tplBox" class="tplbox"></div>
+    <div class="row" style="margin-top:8px">
       <button class="link" type="button" id="exampleBtn">Load example data to try the tool</button>
     </div>
     <div class="notices" id="fileNotices" style="margin-top:12px"></div>
@@ -384,6 +383,7 @@ header.top .brand{display:flex;gap:14px;align-items:center;min-width:0}
   </section>
   </div>
   <div class="tabpane" id="tab-records" hidden><section class="panel"><h2>Records</h2><div id="recBody"></div></section></div>
+  <div class="tabpane" id="tab-employees" hidden><section class="panel"><h2>Employees</h2><div id="empBody"></div></section></div>
   <div class="tabpane" id="tab-people" hidden><section class="panel"><h2>People</h2><div id="peopleBody"></div></section></div>
   <div class="tabpane" id="tab-company" hidden><div id="companyBody"></div></div>
 </div>
@@ -406,7 +406,7 @@ header.top .brand{display:flex;gap:14px;align-items:center;min-width:0}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="core.js?v=10"></script>
-<script type="module" src="app.js?v=10"></script>
+<script src="core.js?v=11"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>
