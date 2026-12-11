@@ -147,7 +147,7 @@ const L = {
   pfWages:["PF wages","PF ஊதியம்","PF वेतन"], esiWages:["ESI wages","ESI ஊதியம்","ESI वेतन"],
   notDed:["{x} not deducted this month","இம்மாதம் {x} பிடிக்கப்படவில்லை","इस माह {x} नहीं काटा गया"],
   computer:["This is a computer-generated payslip.","இது கணினியில் உருவாக்கப்பட்ட சம்பளச் சீட்டு.","यह कंप्यूटर द्वारा बनाई गई वेतन पर्ची है।"],
-  noSign:["Computer-generated payslip – no signature needed.","கணினியால் உருவாக்கப்பட்டது – கையொப்பம் தேவையில்லை.","कंप्यूटर द्वारा बनाई गई – हस्ताक्षर की आवश्यकता नहीं।"],
+  noSign:["This is a computer-generated payslip and does not require a signature.","இது கணினியால் உருவாக்கப்பட்ட சம்பளச் சீட்டு; கையொப்பம் தேவையில்லை.","यह कंप्यूटर द्वारा बनाई गई वेतन पर्ची है; इस पर हस्ताक्षर की आवश्यकता नहीं है।"],
   empSign:["Employee signature","பணியாளர் கையொப்பம்","कर्मचारी के हस्ताक्षर"], authSign:["Authorised signatory","அங்கீகரிக்கப்பட்ட கையொப்பம்","अधिकृत हस्ताक्षरकर्ता"],
   disputeT:["Questions or disagreement?","கேள்வி அல்லது முரண்பாடு உள்ளதா?","कोई प्रश्न या असहमति?"],
   dispute:["If you have any question or disagreement about this payslip, visit the office or email {e} by {d}. If we do not hear from you by then, this payslip will be treated as accepted.",
@@ -696,7 +696,9 @@ function slipHTML(e, langOverride, opt){
       <div class="w"><span class="k">${esc(L.inWords[0])}:</span> <b>${esc(wordsEN(ln.net))}</b>${wordsRg?`<span class="rg"><span class="k">${esc(L.inWords[LI[lang]])}:</span> <b>${esc(wordsRg)}</b></span>`:""}</div></div>
     ${advBal}${note}${er}
     <div class="grow"></div>
-    <div class="sig"><div class="ft"><span>${esc(L.computer[0])}${lang!=="en"?"<br>"+esc(L.computer[LI[lang]]):""}</span>${q?`<span>${q}</span>`:""}</div><div>${opt.mode==="email" ? `<div class="r nosign"><b>${esc(co.name)}</b><br>${esc(L.noSign[0])}${lang!=="en"?`<br><span class="rg">${esc(L.noSign[LI[lang]])}</span>`:""}</div>` : `<div class="above r">For ${esc(co.name)}</div><div class="s r">${lab("authSign",lang)}</div>`}</div></div>
+    ${opt.mode==="email"
+      ? `<div class="ftmail"><div class="ns">${esc(L.noSign[0])}${lang!=="en"?`<span class="rg">${esc(L.noSign[LI[lang]])}</span>`:""}</div>${q?`<div class="q">${q}</div>`:""}</div>`
+      : `<div class="sig"><div class="ft"><span>${esc(L.computer[0])}${lang!=="en"?"<br>"+esc(L.computer[LI[lang]]):""}</span>${q?`<span>${q}</span>`:""}</div><div><div class="above r">For ${esc(co.name)}</div><div class="s r">${lab("authSign",lang)}</div></div></div>`}
     ${opt.mode==="email" ? disputeHTML(lang, opt) : stubHTML(e, lang, co, ln, monthEn, monthRg)}
   </div>`;
 }
@@ -728,7 +730,7 @@ function stubHTML(e, lang, co, ln, monthEn, monthRg){
       <div class="ss"><div class="s">${lab("empSign",lang)}</div><div class="s">${lab("dateL",lang)}</div><div class="s">${lab("paidBy",lang)}</div></div>
     </div>`;
 }
-function slipOverflows(el){ const last = el.querySelector(".stub") || el.querySelector(".ft"); return el.scrollHeight > el.clientHeight + 1 || (last && last.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 1123 - 20); }
+function slipOverflows(el){ const last = el.querySelector(".stub") || el.querySelector(".dispute") || el.querySelector(".ft"); return el.scrollHeight > el.clientHeight + 1 || (last && last.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 1123 - 20); }
 function fitSlip(el){ for(const c of ["compact","compact2","compact3"]) if(slipOverflows(el)) el.classList.add(c); return !slipOverflows(el); }
 
 /* ================= Rendering: setup ================= */
@@ -880,7 +882,7 @@ function renderGen(){
   const stop = state.blockers.length || blockedEmps.length || gate.block;
   const g = state.gen;
   const tag = `${COMPANIES[state.company].code}_${state.y}-${String(state.m).padStart(2,"0")}`;
-  const stopMsg = stop ? `<div class="notice err" style="margin-bottom:12px"><b>Payslips can't be made yet.</b>${state.blockers.length?` Fix the file problems listed in Step 2.`:""}${blockedEmps.length?` ${blockedEmps.length} employee${blockedEmps.length>1?"s need":" needs"} action: ${blockedEmps.slice(0,8).map(e=>`<button class="link" type="button" data-goto="${e.idx}">${esc(e.name)}</button>`).join(", ")}${blockedEmps.length>8?"…":""}. Or untick “Include” for them.`:""}</div>` : "";
+  const stopMsg = (state.blockers.length || blockedEmps.length) ? `<div class="notice err" style="margin-bottom:12px"><b>Payslips can't be made yet.</b>${state.blockers.length?` Fix the file problems listed in Step 2.`:""}${blockedEmps.length?` ${blockedEmps.length} employee${blockedEmps.length>1?"s need":" needs"} action: ${blockedEmps.slice(0,8).map(e=>`<button class="link" type="button" data-goto="${e.idx}">${esc(e.name)}</button>`).join(", ")}${blockedEmps.length>8?"…":""}. Or untick “Include” for them.`:""}</div>` : "";
   body.innerHTML = `${gate.html||""}${stopMsg}
     ${!stop && att? `<div class="notice warn" style="margin-bottom:12px"><b>${att} employee${att>1?"s":""} still ha${att>1?"ve":"s"} flags.</b> You can make the payslips anyway; they show the figures from your Excel.</div>`:""}
     <div class="row" style="align-items:center">

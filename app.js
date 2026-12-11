@@ -207,7 +207,7 @@ H.genExtra = () => {
   const md = cache.monthDoc; if(md && md.status==="final") return "";
   const ml = `${MONTHS[state.m-1]} ${state.y}`;
   if(!ui.finalAsk) return `<div class="finalbox"><div><b>Payslips are correct?</b><div class="hint">The figures are saved, so these payslips can be made again from Records. Mark ${esc(ml)} as Final to lock the month; then email the payslips to employees from Records → Email payslips. Final months are kept for ${KEEP_MONTHS} months.</div></div><button class="btn" type="button" data-act="finalAsk">Mark ${esc(ml)} as Final</button></div>`;
-  return `<div class="finalbox ask"><div><b>Lock ${esc(ml)} for ${esc(COMPANIES[state.company].name)}?</b><div class="hint">${state.emps.filter(included).length} payslips will be saved. After this only an owner can reopen the month.</div></div><div class="row"><button class="btn primary" type="button" data-act="finalDo">Yes, mark Final</button><button class="btn" type="button" data-act="finalCancel">Cancel</button></div></div>`;
+  return `<div class="finalbox ask"><div><b>Lock ${esc(ml)} for ${esc(COMPANIES[state.company].name)}?</b><div class="hint">${state.emps.filter(included).length} payslips will be saved. After this only an owner can reopen the month.</div></div><div class="toolbar"><button class="btn primary" type="button" data-act="finalDo">Yes, mark Final</button><button class="btn" type="button" data-act="finalCancel">Cancel</button></div></div>`;
 };
 /* Saves every payslip's figures under the month, tagged with this run, so Records → Re-make works for Open and Final months alike.
    Only records whose run matches the month's run are used, so people left out of a later run are never re-made. */
@@ -310,23 +310,23 @@ function renderRecords(){
     const busy = ui.recBusy && ui.recBusy.ym===m.id;
     const acts = [];
     if(m.status!=="final" && canRemake(m)) acts.push(`<button class="btn sm primary" type="button" data-act="markFinal" data-ym="${esc(m.id)}" ${ui.recBusy?"disabled":""}>${ui.finalAskYm===m.id?"Click again to mark Final":"Mark as Final"}</button>`);
-    if(canRemake(m)) acts.push(`<button class="btn sm" type="button" data-act="remake" data-ym="${esc(m.id)}" ${ui.recBusy?"disabled":""}>Re-make payslips</button>`);
+    if(canRemake(m)) acts.push(`<button class="btn sm" type="button" data-act="remake" data-ym="${esc(m.id)}" ${ui.recBusy?"disabled":""} title="Make the PDFs again from the saved figures">Re-make</button>`);
     if(m.status==="final") acts.push(`<button class="btn sm${m.mailPending&&isOwner()?" primary":""}" type="button" data-act="mailOpen" data-ym="${esc(m.id)}" ${ui.recBusy?"disabled":""}>Email payslips${mailSummary(m)}</button>`);
     if(m.status==="final" && isOwner()) acts.push(`<button class="btn sm" type="button" data-act="reopen" data-ym="${esc(m.id)}" ${ui.recBusy?"disabled":""}>Reopen</button>`);
     if(m.status==="final" && isOwner()) acts.push(`<button class="btn sm${monthAgeDue(m.id)?" primary":""}" type="button" data-act="archive" data-ym="${esc(m.id)}" ${ui.recBusy?"disabled":""}>Archive${monthAgeDue(m.id)?" (due)":""}</button>`);
-    return `<tr><td><b>${esc(ymLabel(m.id))}</b>${monthAgeDue(m.id)&&m.status==="final"?`<br><span class="hint">Older than ${KEEP_MONTHS} months</span>`:""}</td><td>${st}</td><td>${made}</td><td>${fin}</td><td><div class="row" style="gap:6px">${acts.join("")}</div>${busy?`<div class="hint" style="margin-top:6px">${esc(ui.recBusy.msg||"")}</div>`:""}</td></tr>`;
+    return `<tr><td style="white-space:nowrap"><b>${esc(ymLabel(m.id))}</b>${monthAgeDue(m.id)&&m.status==="final"?`<br><span class="hint">Older than ${KEEP_MONTHS} months</span>`:""}</td><td>${st}</td><td>${made}</td><td>${fin}</td><td class="actcell"><div class="acts">${acts.join("")}</div>${busy?`<div class="hint" style="margin-top:6px">${esc(ui.recBusy.msg||"")}</div>`:""}</td></tr>`;
   }).join("");
   const arch = (ui.archive && ui.archive.co===co ? archiveBox() : "") + (ui.mail && ui.mail.co===co ? mailBox() : "");
   const pend = isOwner() ? cache.pending.map(p=>`<div class="notice warn" style="margin-bottom:12px"><b>${esc(p.req.name||p.req.by)}</b> asked to email the ${esc(ymLabel(p.ym))} payslips of ${esc(COMPANIES[p.co].name)} to ${esc(p.req.count)} employee${p.req.count==1?"":"s"} (${esc(when(p.req.at))}). <button class="btn sm primary" type="button" data-act="mailOpen" data-co="${esc(p.co)}" data-ym="${esc(p.ym)}">Review and approve</button></div>`).join("") : "";
-  const remade = ui.remade && ui.remade.co===co ? `<div class="finalbox"><div><b>${esc(ymLabel(ui.remade.ym))}: ${ui.remade.count} payslips made again from the saved records.</b></div><div class="row"><button class="btn primary" type="button" data-act="saveRemakeZip">Save payslips (.zip)</button><button class="btn" type="button" data-act="saveRemakeAll">Save print file (one PDF)</button></div></div>` : "";
+  const remade = ui.remade && ui.remade.co===co ? `<div class="finalbox"><div><b>${esc(ymLabel(ui.remade.ym))}: ${ui.remade.count} payslips made again from the saved records.</b></div><div class="toolbar"><button class="btn primary" type="button" data-act="saveRemakeZip">Save payslips (.zip)</button><button class="btn" type="button" data-act="saveRemakeAll">Save print file (one PDF)</button></div></div>` : "";
   const logs = cache.logs.map(l=>`<tr><td>${esc(when(l.at))}</td><td>${esc(l.name||l.by)}</td><td>${esc({advGive:"Recorded an advance",advSet:"Set advance due",empAdd:"Added employees",empEdit:"Changed employee details",empLeft:"Marked as left",empActive:"Marked active again",empDelete:"Deleted employee",rateRequest:"Asked to change salary",rateApproved:"Approved salary change",rateRejected:"Rejected salary change",made:"Made payslips",final:"Marked Final",reopen:"Reopened",archived:"Archived and deleted",remade:"Re-made payslips",emailed:"Emailed payslips",mailRequest:"Asked to email payslips",mailRejected:"Rejected emailing",mailTest:"Sent test emails"}[l.action]||l.action)}</td><td>${esc(l.month?ymLabel(l.month):"")}</td><td class="n">${l.count!=null?esc(l.count):""}</td><td class="n">${l.total!=null?"₹"+Number(l.total).toLocaleString("en-IN"):""}</td></tr>`).join("");
   $("#recBody").innerHTML = `
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">${coSeg()}<span class="hint">Final months are kept for ${KEEP_MONTHS} months, then archived by email and deleted.</span></div>
+    <div class="headbar">${coSeg()}<span class="hint">Final months are kept for ${KEEP_MONTHS} months, then archived by email and deleted.</span></div>
     ${due.length && isOwner()? `<div class="notice warn" style="margin-bottom:12px"><b>${due.length} month${due.length>1?"s are":" is"} older than ${KEEP_MONTHS} months:</b> ${due.map(m=>esc(ymLabel(m.id))).join(", ")}. Archive ${due.length>1?"them":"it"} to ${esc(archiveTo())} and delete from the tool.</div>`:""}
     ${notFinalBanner(months)}${pend}${ui.recMsg? `<div class="notice info" style="margin-bottom:12px">${ui.recMsg}</div>`:""}
     ${remade}${arch}
-    <div class="tablewrap"><table class="rev"><thead><tr><th>Month</th><th>Status</th><th>Payslips made</th><th>Final / started</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="hint" style="padding:16px">No months yet for ${esc(COMPANIES[co].name)}. Months appear here once a salary sheet is uploaded.</td></tr>`}</tbody></table></div>
-    <div class="row" style="justify-content:space-between;align-items:center;margin:20px 0 8px"><h3 style="margin:0;font-family:var(--f-display);font-stretch:80%">Activity log</h3>${isOwner() && cache.logs.length? `<button class="btn sm" type="button" data-act="clearLog" ${ui.recBusy?"disabled":""}>${ui.clearLogAsk?"Click again to clear the log of both companies":"Clear activity log"}</button>`:""}</div>
+    <div class="tablewrap"><table class="rev"><thead><tr><th>Month</th><th>Status</th><th>Payslips made</th><th>Final / started</th><th class="n">Actions</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="hint" style="padding:16px">No months yet for ${esc(COMPANIES[co].name)}. Months appear here once a salary sheet is uploaded.</td></tr>`}</tbody></table></div>
+    <div class="headbar" style="margin:22px 0 10px"><h3 style="margin:0;font-family:var(--f-display);font-stretch:80%">Activity log</h3>${isOwner() && cache.logs.length? `<button class="btn sm" type="button" data-act="clearLog" ${ui.recBusy?"disabled":""}>${ui.clearLogAsk?"Click again to clear the log of both companies":"Clear activity log"}</button>`:""}</div>
     <div class="tablewrap"><table class="rev"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Month</th><th class="n">Slips</th><th class="n">Net pay</th></tr></thead><tbody>${logs || `<tr><td colspan="6" class="hint" style="padding:16px">Nothing yet.</td></tr>`}</tbody></table></div>`;
 }
 function notFinalBanner(months){
@@ -359,10 +359,10 @@ function archiveBox(){
   return `<div class="finalbox ask" style="display:grid;gap:10px"><div><b>Archive ${esc(ymLabel(a.ym))} for ${esc(co.name)}</b>
     <div class="hint">${a.ready? `Ready: ${esc(a.files.map(f=>f.name+" ("+Math.round(f.blob.size/1024)+" KB)").join(", "))}.` : "Makes an Excel file of the month's figures, and optionally a zip of the payslips (smaller copies)."}</div></div>
     ${!a.ready? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="arcPdf" ${a.pdf?"checked":""}> Include payslip PDFs</label>
-      <div class="row"><button class="btn primary" type="button" data-act="arcBuild" ${a.busy?"disabled":""}>Prepare archive</button><button class="btn" type="button" data-act="arcCancel">Cancel</button></div>` :
-    `<div class="row">${mail? `<button class="btn primary" type="button" data-act="arcMail" ${a.busy||a.mailed?"disabled":""}>${a.mailed?"Emailed ✓":"Email to "+esc(archiveTo())}</button>`:`<span class="hint">Email isn't set up yet (Company details → Archive email). Download the files instead.</span>`}
+      <div class="toolbar"><button class="btn primary" type="button" data-act="arcBuild" ${a.busy?"disabled":""}>Prepare archive</button><button class="btn" type="button" data-act="arcCancel">Cancel</button></div>` :
+    `<div class="toolbar">${mail? `<button class="btn primary" type="button" data-act="arcMail" ${a.busy||a.mailed?"disabled":""}>${a.mailed?"Emailed ✓":"Email to "+esc(archiveTo())}</button>`:`<span class="hint">Email isn't set up yet (Company details → Archive email). Download the files instead.</span>`}
       ${a.files.map((f,i)=>`<button class="btn" type="button" data-act="arcSave" data-i="${i}">Download ${esc(f.name.split(".").pop().toUpperCase())}${a.saved&&a.saved[i]?" ✓":""}</button>`).join("")}</div>
-      <div class="row"><button class="btn${a.mailed||(a.saved&&a.saved.some(Boolean))?" primary":""}" type="button" data-act="arcDelete" ${a.mailed||(a.saved&&a.saved.some(Boolean))?"":"disabled"} ${a.busy?"disabled":""}>${a.confirmDel?"Click again to delete permanently":"Delete this month from the tool"}</button><button class="btn" type="button" data-act="arcCancel">Close</button>
+      <div class="toolbar"><button class="btn${a.mailed||(a.saved&&a.saved.some(Boolean))?" primary":""}" type="button" data-act="arcDelete" ${a.mailed||(a.saved&&a.saved.some(Boolean))?"":"disabled"} ${a.busy?"disabled":""}>${a.confirmDel?"Click again to delete permanently":"Delete this month from the tool"}</button><button class="btn" type="button" data-act="arcCancel">Close</button>
       <span class="hint">${a.mailed||(a.saved&&a.saved.some(Boolean))? "Deletes the saved figures and log of this month from the tool." : "Email or download the files first."}</span></div>`}
     ${a.msg? `<div class="hint">${esc(a.msg)}</div>`:""}</div>`;
 }
@@ -385,8 +385,8 @@ function renderPeople(){
   const mgrs = users.filter(u=>u.role==="manager").length;
   const coName = k => ({re:"Rajendra Engineering", rsa:"RS Automation"})[k] || k;
   const coCell = (u) => u.role!=="manager" ? `<span class="hint">Both companies</span>` :
-    `<div class="row" style="gap:10px;align-items:center">${ALL_COS.map(k=>`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-uco="${esc(u.id)}" value="${k}" ${(!Array.isArray(u.companies)||!u.companies.length||u.companies.includes(k))?"checked":""}> ${esc(coName(k))}</label>`).join("")}<button class="btn sm" type="button" data-act="saveUserCos" data-email="${esc(u.id)}">Save</button></div>`;
-  const row = (email, role, removable, extra, u) => `<tr><td><b>${esc(email)}</b>${extra?`<br><span class="hint">${extra}</span>`:""}</td><td><span class="role ${role}">${role==="main"?"Main owner":role==="owner"?"Owner":"Manager"}</span></td><td>${u? coCell(u) : `<span class="hint">Both companies</span>`}</td><td>${removable && isOwner()? `<button class="btn sm" type="button" data-act="rmUser" data-email="${esc(email)}">${ui.rmAsk===email?"Click again to remove":"Remove"}</button>`:""}</td></tr>`;
+    `<div class="toolbar" style="gap:12px">${ALL_COS.map(k=>`<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-uco="${esc(u.id)}" value="${k}" ${(!Array.isArray(u.companies)||!u.companies.length||u.companies.includes(k))?"checked":""}> ${esc(coName(k))}</label>`).join("")}<button class="btn sm" type="button" data-act="saveUserCos" data-email="${esc(u.id)}">Save</button></div>`;
+  const row = (email, role, removable, extra, u) => `<tr><td><b>${esc(email)}</b>${extra?`<br><span class="hint">${extra}</span>`:""}</td><td><span class="role ${role}">${role==="main"?"Main owner":role==="owner"?"Owner":"Manager"}</span></td><td>${u? coCell(u) : `<span class="hint">Both companies</span>`}</td><td class="actcell">${removable && isOwner()? `<button class="btn sm danger" type="button" data-act="rmUser" data-email="${esc(email)}">${ui.rmAsk===email?"Confirm remove":"Remove"}</button>`:""}</td></tr>`;
   $("#peopleBody").innerHTML = `
     <div class="tablewrap"><table class="rev" style="min-width:0"><thead><tr><th>Gmail</th><th>Role</th><th>Companies</th><th></th></tr></thead><tbody>
       ${row(MAIN_OWNER, "main", false, "Permanent. Cannot be removed.")}
@@ -404,11 +404,16 @@ function renderPeople(){
 
 /* ---------------- Company details ---------------- */
 const CO_FIELDS = [["name","Company name (shown in the tool)"],["legal","Name on payslip header (when no logo)"],["addr","Address"],["phone","Phone (leave blank to hide)"],["email","Email for payslip questions and archives"],["gstin","GSTIN"],["pfCode","PF establishment code"],["esiCode","ESI employer code"]];
+/* Messages appear right under the box whose button was pressed. */
+function coNote(key){ if(!ui.coMsg || ui.coAt!==key) return "";
+  const bad = /fail|could not|enter |should|wrong/i.test(ui.coMsg); const busy = /…$/.test(ui.coMsg);
+  return `<div class="notice ${bad?"err":busy?"info":"ok"}" style="margin-top:10px" role="status">${esc(ui.coMsg)}</div>`; }
+const coSay = (key, msg) => { ui.coAt = key; ui.coMsg = msg; };
 function renderCompany(){
   const dis = isOwner()? "" : "disabled";
   $("#companyBody").innerHTML = Object.entries(COMPANIES).map(([k,c])=>`<form class="panel coform" data-co-form="${k}" style="margin-bottom:14px"><h3 style="margin:0 0 10px;font-family:var(--f-display);font-stretch:80%">${esc(c.name)}</h3>
     <div class="setgrid">${CO_FIELDS.map(([f,l])=>`<div class="field"${f==="addr"?' style="grid-column:1/-1"':""}><label for="co_${k}_${f}">${esc(l)}</label><input type="text" id="co_${k}_${f}" name="${f}" value="${esc(c[f]||"")}" ${dis}></div>`).join("")}</div>
-    ${isOwner()? `<button class="btn primary sm" type="submit" style="margin-top:10px">Save ${esc(c.name)}</button>`:""}</form>`).join("") +
+    ${isOwner()? `<div class="toolbar" style="margin-top:12px"><button class="btn primary sm" type="submit">Save ${esc(c.name)}</button></div>`:""}${coNote("co:"+k)}</form>`).join("") +
   Object.entries(COMPANIES).map(([k,c])=>{ const p = payCfg(k); return `<form class="panel" data-pm-form="${k}" style="margin-bottom:14px"><h3 style="margin:0 0 6px;font-family:var(--f-display);font-stretch:80%">Payslip email · ${esc(c.name)}</h3>
     <p class="hint" style="margin:0 0 10px">Payslips are emailed from the Gmail where ${esc(c.name)}'s mailer script is installed (README, step 7). To send from a different Gmail later, install the script there and paste its new URL. The other fields can be changed any time.</p>
     <div class="setgrid"><div class="field" style="grid-column:1/-1"><label for="pm_${k}_url">Mailer script web app URL</label><input type="text" id="pm_${k}_url" name="url" value="${esc(p.url||"")}" placeholder="https://script.google.com/macros/s/…/exec"></div>
@@ -416,14 +421,14 @@ function renderCompany(){
     <div class="field"><label for="pm_${k}_name">Sender name</label><input type="text" id="pm_${k}_name" name="name" value="${esc(p.name)}"></div>
     <div class="field"><label for="pm_${k}_replyTo">Replies go to</label><input type="text" id="pm_${k}_replyTo" name="replyTo" value="${esc(p.replyTo)}"></div>
     <div class="field"><label for="pm_${k}_dispute">Email for questions (in the 2-day clause)</label><input type="text" id="pm_${k}_dispute" name="dispute" value="${esc(p.dispute)}"></div></div>
-    <div class="row" style="margin-top:10px"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-act="pmTest" data-co="${k}" ${p.url&&payToken(k)?"":"disabled"}>Send a test email to ${esc(p.replyTo||"the reply address")}</button></div></form>`; }).join("") +
+    <div class="toolbar" style="margin-top:12px"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-act="pmTest" data-co="${k}" ${p.url&&payToken(k)?"":"disabled"}>Send a test email to ${esc(p.replyTo||"the reply address")}</button></div>${coNote("pm:"+k)}</form>`; }).join("") +
   `<form class="panel" id="mailerForm"><h3 style="margin:0 0 6px;font-family:var(--f-display);font-stretch:80%">Archive email (Google Apps Script)</h3>
     <p class="hint" style="margin:0 0 10px">Archives of both companies are emailed through a small Apps Script. Set it up once using the README, then paste its web app URL and the secret word here. You can change the address any time.</p>
     <div class="setgrid"><div class="field" style="grid-column:1/-1"><label for="mailTo">Send archives to</label><input type="text" id="mailTo" value="${esc(archiveTo())}" ${dis} placeholder="name@gmail.com"></div>
     <div class="field" style="grid-column:1/-1"><label for="mailUrl">Apps Script web app URL</label><input type="text" id="mailUrl" value="${esc(cache.mailer.url||"")}" ${dis} placeholder="https://script.google.com/macros/s/…/exec"></div>
     <div class="field"><label for="mailTok">Secret word</label><input type="text" id="mailTok" value="${isOwner()?esc(cache.mailer.token||""):""}" ${dis}></div></div>
-    ${isOwner()? `<div class="row" style="margin-top:10px"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-act="mailTest" ${cache.mailer.url?"":"disabled"}>Send a test email</button></div>`:""}</form>
-    ${ui.coMsg? `<div class="notice info" style="margin-top:10px">${esc(ui.coMsg)}</div>`:""}`;
+    ${isOwner()? `<div class="toolbar" style="margin-top:12px"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-act="mailTest" ${cache.mailer.url?"":"disabled"}>Send a test email</button></div>`:""}${coNote("arch")}</form>
+    `;
 }
 async function sendMail(to, subject, body, files){
   const payload = { token:cache.mailer.token||"", to, subject, body, files: await Promise.all(files.map(async f=>({ name:f.name, mime:f.blob.type||"application/octet-stream", b64: await blobB64(f.blob) }))) };
@@ -481,9 +486,9 @@ function mailBox(){
     return em ? `<span class="hint">Not sent yet</span>` : `<span class="pill warn">No email · print</span>`; };
   const rows = M.emps.map(x => { const em = empEmail(co, x.e), s = sent[x.id];
     return `<tr><td><b>${esc(x.e.name)}</b><div class="hint">Net pay ₹${amt0(x.e.net)}</div></td>
-      <td><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="text" inputmode="email" data-mail-in="${esc(x.id)}" value="${esc(em)}" placeholder="name@gmail.com" aria-label="Email of ${esc(x.e.name)}" style="min-width:190px"><button class="btn sm" type="button" data-act="mailSaveEmail" data-id="${esc(x.id)}" ${B}>Save</button></div></td>
+      <td><div class="acts" style="justify-content:flex-start"><input type="text" inputmode="email" data-mail-in="${esc(x.id)}" value="${esc(em)}" placeholder="name@gmail.com" aria-label="Email of ${esc(x.e.name)}" style="min-width:190px"><button class="btn sm" type="button" data-act="mailSaveEmail" data-id="${esc(x.id)}" ${B}>Save</button></div></td>
       <td>${st(x)}</td>
-      <td>${isOwner() && setUp && em ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" type="button" data-act="mailOne" data-id="${esc(x.id)}" ${B}>${s&&s.ok?"Resend":"Send"}</button><button class="btn sm" type="button" data-act="mailTestOne" data-id="${esc(x.id)}" ${B}>Test</button></div>` : ""}</td></tr>`; }).join("");
+      <td class="actcell">${isOwner() && setUp && em ? `<div class="acts"><button class="btn sm" type="button" data-act="mailOne" data-id="${esc(x.id)}" ${B}>${s&&s.ok?"Resend":"Send"}</button><button class="btn sm" type="button" data-act="mailTestOne" data-id="${esc(x.id)}" ${B}>Test</button></div>` : ""}</td></tr>`; }).join("");
   let top = "";
   if(!cfg.url) top = `<div class="notice warn">Email isn't set up for ${esc(c.name)} yet. ${isOwner()? `Set it up under <button class="link" type="button" data-act="tab" data-tab="company">Company details → Payslip email</button>.` : "Ask an owner to set it up."} You can still print the payslips below.</div>`;
   else if(isOwner() && !tok) top = `<div class="notice warn">Add the secret word under <button class="link" type="button" data-act="tab" data-tab="company">Company details → Payslip email · ${esc(c.name)}</button> to send.</div>`;
@@ -506,8 +511,8 @@ function mailBox(){
     ${top}
     <div class="hint"><b>${withMail.length}</b> with email · <b>${Object.values(sent).filter(x=>x.ok).length}</b> sent · <b>${noMail.length}</b> without email (print for them).</div>
     <div class="tablewrap"><table class="rev"><thead><tr><th>Employee</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="hint" style="padding:14px">${M.busy?"Loading…":"No saved payslips for this month."}</td></tr>`}</tbody></table></div>
-    <div class="row">${acts}</div>
-    <div class="row">${prints}<button class="btn" type="button" data-act="mailClose" ${B}>Close</button></div>
+    <div class="toolbar">${acts}</div>
+    <div class="toolbar">${prints}<button class="btn" type="button" data-act="mailClose" ${B}>Close</button></div>
     ${M.msg? `<div class="hint" role="status">${esc(M.msg)}</div>`:""}</div>`;
 }
 async function sendPayslips(ids, kind){
@@ -569,7 +574,7 @@ function renderTplBox(){
     <input id="tplYear" type="number" min="2025" max="2100" value="${ui.tpl.y}" aria-label="Year" style="width:90px">
     <button class="btn sm primary" type="button" data-act="dlSalary" ${list.length?"":"disabled"}>Salary sheet (.xlsx)</button>
     <button class="btn sm" type="button" data-act="dlDetails">Employee details (.xlsx)</button>
-    <span class="hint">${list.length? `Filled with ${pf} PF &amp; ESI and ${np} without PF &amp; ESI employees, month already set.` : "No employees saved yet: upload Employee details or a salary sheet first."} Latest template: ${esc(CUR_TPL.replace("PSD-TPL-",""))}.</span>`;
+    <span class="hint tplnote">${list.length? `Filled with ${pf} PF &amp; ESI and ${np} without PF &amp; ESI employees, month already set.` : "No employees saved yet: upload Employee details or a salary sheet first."} Latest template: ${esc(CUR_TPL.replace("PSD-TPL-",""))}.</span>`;
 }
 async function downloadSalarySheet(){
   const co = state.company, c = COMPANIES[co]; const y = +$("#tplYear").value, m = +$("#tplMonth").value; ui.tpl = { y, m };
@@ -606,12 +611,15 @@ function empForm(x){
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k,l])=>`<option value="${esc(k)}" ${String(v||"")===k?"selected":""}>${esc(l)}</option>`).join("")}</select>`;
   const f = (id, label, html, cls) => `<div class="field${cls?" "+cls:""}"><label for="${id}">${label}</label>${html}</div>`;
   const inp = (id, v, type, ph) => `<input type="${type||"text"}" id="${id}" value="${esc(v==null?"":v)}" ${ph?`placeholder="${esc(ph)}"`:""}>`;
-  const pendNote = !isOwner() ? `<div class="hint full">Salary and pay type changes are sent to an owner for approval.</div>` : "";
+  const notes = [];
+  if(x.pendingRate) notes.push(`A change is waiting for approval: ${x.pendingRate.rate!=null?`salary ₹${Number(x.pendingRate.rate).toLocaleString("en-IN")}`:""} ${x.pendingRate.payType?`pay type ${esc(x.pendingRate.payType)}`:""}.`);
+  if(!isOwner()) notes.push("Salary and pay type changes are sent to an owner for approval.");
   return `<div class="empform" id="empForm">
-    ${isNew? f("ef_name","Name (as on the salary sheet)", inp("ef_name","","text","e.g. K.GOKUL"), "full") : `<div class="full"><b>${esc(empName(x))}</b></div>`}
+    <h3 class="full" style="margin:0;font-size:15px">${isNew? "Add employee" : `Edit · ${esc(empName(x))}`}</h3>
+    ${isNew? f("ef_name","Name (as on the salary sheet)", inp("ef_name","","text","e.g. K.GOKUL"), "full") : ""}
     ${f("ef_category","Category", sel("ef_category", [["pf","PF & ESI"],["nopf","Without PF & ESI"]], x.category||"pf"))}
     ${f("ef_payType","Pay type", sel("ef_payType", (isNew||x.payType? [] : [["","—"]]).concat([["Fixed","Fixed (no OT)"],["OT","OT"],["Daily","Daily (12-hour)"]]), isNew ? "OT" : (x.payType||"")))}
-    ${f("ef_rate","Salary (monthly) / daily rate ₹", inp("ef_rate", x.rate, "number"))}${x.pendingRate?`<div class="hint full">A change is waiting for approval: ${x.pendingRate.rate!=null?`salary ₹${Number(x.pendingRate.rate).toLocaleString("en-IN")}`:""} ${x.pendingRate.payType?`pay type ${esc(x.pendingRate.payType)}`:""}.</div>`:""}
+    ${f("ef_rate","Salary (monthly) / daily rate ₹", inp("ef_rate", x.rate, "number"))}
     ${f("ef_email","Email (for payslips)", inp("ef_email", x.email, "email", "name@gmail.com"))}
     ${f("ef_lang","Language", sel("ef_lang", [["en","English"],["ta","English + Tamil"],["hi","English + Hindi"]], x.lang||"en"))}
     ${f("ef_empId","Emp ID", inp("ef_empId", x.empId))}
@@ -620,50 +628,56 @@ function empForm(x){
     ${f("ef_uan","UAN", inp("ef_uan", x.uan))}
     ${f("ef_esiNo","ESI no.", inp("ef_esiNo", x.esiNo))}
     ${isNew? f("ef_advBal","Advance still due ₹ (if any)", inp("ef_advBal", "", "number")) : ""}
-    ${pendNote}
-    <div class="row full"><button class="btn primary sm" type="button" data-act="empSave" data-id="${isNew?"":esc(x.id)}">${isNew?"Add employee":"Save"}</button><button class="btn sm" type="button" data-act="empCancel">Cancel</button></div></div>`;
+    ${notes.length? `<div class="hint full">${notes.join(" ")}</div>` : ""}
+    <div class="toolbar full"><button class="btn primary" type="button" data-act="empSave" data-id="${isNew?"":esc(x.id)}">${isNew?"Add employee":"Save changes"}</button><button class="btn" type="button" data-act="empCancel">Cancel</button>
+      ${!isNew && isOwner()? `<span class="grow"></span><button class="btn danger" type="button" data-act="empDelete" data-id="${esc(x.id)}">${ui.emp.delAsk===x.id?"Click again to delete permanently":"Delete employee"}</button>`:""}</div></div>`;
+}
+function advPanel(x){
+  return `<div class="empform" id="advForm"><h3 class="full" style="margin:0;font-size:15px">Advance · ${esc(empName(x))}</h3>
+    <div class="full">Still due now: <b>${rupee(x.adv&&x.adv.bal)}</b>${x.adv&&x.adv.lastYm?` <span class="hint">(${esc(ymLabel(x.adv.lastYm))} deduction already taken off)</span>`:""}</div>
+    <div class="field"><label for="advAmt">Amount ₹</label><input type="number" id="advAmt" min="0" step="1"></div>
+    <div class="toolbar full"><button class="btn primary" type="button" data-act="advGive" data-id="${esc(x.id)}">Add advance given</button><button class="btn" type="button" data-act="advSet" data-id="${esc(x.id)}">Set amount still due</button><button class="btn" type="button" data-act="advClose">Cancel</button></div>
+    <div class="hint full">The advance deduction in each month's salary sheet is taken off automatically when that month is marked Final. The payslip shows what is still due after that month.</div>
+    ${(x.adv&&x.adv.hist||[]).length? `<div class="hint full">History: ${(x.adv.hist).slice().reverse().map(h=>`${esc({give:"given",set:"set to",final:"recovered",reopen:"added back"}[h.t]||h.t)} ₹${Number(h.amt).toLocaleString("en-IN")}${h.ym?` (${esc(ymLabel(h.ym))})`:""} · ${esc(fmtD(h.at))}`).join(" · ")}</div>`:""}</div>`;
 }
 function renderEmployees(){
   const body = $("#empBody"); if(!body) return;
-  const co = state.company, U = ui.emp; const all = empList(co);
+  const co = state.company, U = ui.emp; const all = empList(co); const byId = id => all.find(x=>x.id===id);
   const act = all.filter(x=>x.status!=="left"), left = all.filter(x=>x.status==="left"), pend = all.filter(x=>x.pendingRate);
   const shown = (U.filter==="left"? left : U.filter==="all"? all : act).sort((a,b)=> (((a.category||"pf")==="pf"?0:1) - ((b.category||"pf")==="pf"?0:1)) || byOrder(a,b));
   const seg = [["active",`Active (${act.length})`],["left",`Left (${left.length})`],["all",`All (${all.length})`]].map(([k,l])=>`<button type="button" data-act="empFilter" data-f="${k}" aria-pressed="${U.filter===k}">${l}</button>`).join("");
-  const pendBox = pend.length ? `<div class="notice warn" style="margin:12px 0"><b>${isOwner()? "Salary changes waiting for your approval" : "Waiting for an owner's approval"}</b>
+  const pendBox = pend.length ? `<div class="notice warn" style="margin:0 0 14px"><b>${isOwner()? "Salary changes waiting for your approval" : "Waiting for an owner's approval"}</b>
     ${pend.map(x=>{ const p = x.pendingRate; const parts = [];
       if((p.rate??null)!==(x.rate??null)) parts.push(`salary ${rupee(x.rate)} → <b>${rupee(p.rate)}</b>`);
       if((p.payType??null)!==(x.payType??null)) parts.push(`pay type ${esc(x.payType||"—")} → <b>${esc(p.payType||"—")}</b>`);
-      return `<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px"><span><b>${esc(empName(x))}</b>: ${parts.join(", ")||"no change"} <span class="hint">· asked by ${esc(p.name||p.by)}, ${esc(when(p.at))}</span></span>${isOwner()? `<span class="row" style="gap:6px"><button class="btn sm primary" type="button" data-act="rateApprove" data-id="${esc(x.id)}">Approve</button><button class="btn sm" type="button" data-act="rateReject" data-id="${esc(x.id)}">Reject</button></span>`:""}</div>`; }).join("")}</div>` : "";
+      return `<div class="toolbar" style="justify-content:space-between;margin-top:8px"><span><b>${esc(empName(x))}</b>: ${parts.join(", ")||"no change"} <span class="hint">· asked by ${esc(p.name||p.by)}, ${esc(when(p.at))}</span></span>${isOwner()? `<span class="acts"><button class="btn sm primary" type="button" data-act="rateApprove" data-id="${esc(x.id)}">Approve</button><button class="btn sm" type="button" data-act="rateReject" data-id="${esc(x.id)}">Reject</button></span>`:""}</div>`; }).join("")}</div>` : "";
   const rows = shown.map(x => {
     const isLeft = x.status==="left"; const acts = [];
     acts.push(`<button class="btn sm" type="button" data-act="empEdit" data-id="${esc(x.id)}">Edit</button>`);
     acts.push(`<button class="btn sm" type="button" data-act="advOpen" data-id="${esc(x.id)}">Advance</button>`);
     if(isLeft) acts.push(`<button class="btn sm" type="button" data-act="empActive" data-id="${esc(x.id)}">Mark active</button>`);
-    else acts.push(U.leftAsk===x.id ? `<input type="date" id="leftDate" value="${isoDay(new Date())}" aria-label="Date of leaving"><button class="btn sm primary" type="button" data-act="empLeftDo" data-id="${esc(x.id)}">Confirm left</button>` : `<button class="btn sm" type="button" data-act="empLeft" data-id="${esc(x.id)}">Mark as left</button>`);
-    if(isOwner()) acts.push(`<button class="btn sm" type="button" data-act="empDelete" data-id="${esc(x.id)}">${U.delAsk===x.id?"Click again to delete":"Delete"}</button>`);
-    const row = `<tr class="${isLeft?"left":""}"><td><b>${esc(empName(x))}</b>${x.empId||x.desig?`<div class="hint">${esc([x.empId,x.desig].filter(Boolean).join(" · "))}</div>`:""}</td>
-      <td>${esc(CAT_LABEL[x.category||"pf"])}</td><td>${esc(x.payType||"—")}</td><td class="n">${rupee(x.rate)}${x.pendingRate?`<div class="hint">pending</div>`:""}</td>
+    else acts.push(U.leftAsk===x.id ? `<input type="date" id="leftDate" value="${isoDay(new Date())}" aria-label="Date of leaving" style="min-height:32px"><button class="btn sm primary" type="button" data-act="empLeftDo" data-id="${esc(x.id)}">Confirm</button>` : `<button class="btn sm" type="button" data-act="empLeft" data-id="${esc(x.id)}">Mark left</button>`);
+    const sel = U.edit===x.id || U.adv===x.id;
+    return `<tr class="${isLeft?"left":""}"${sel?' style="background:var(--bg)"':""}><td><b>${esc(empName(x))}</b>${x.empId||x.desig?`<span class="sub2">${esc([x.empId,x.desig].filter(Boolean).join(" · "))}</span>`:""}</td>
+      <td>${esc(CAT_LABEL[x.category||"pf"])}<span class="sub2">${esc(x.payType||"Pay type not set")}</span></td>
+      <td class="n">${rupee(x.rate)}${x.pendingRate?`<span class="sub2">change pending</span>`:""}</td>
       <td class="n">${x.adv && x.adv.bal>0 ? rupee(x.adv.bal) : `<span class="hint">—</span>`}</td>
-      <td>${x.email? esc(x.email) : `<span class="hint">— (print)</span>`}</td><td>${esc((x.lang||"en").toUpperCase())}</td>
-      <td>${isLeft? `<span class="pill off">Left</span><div class="hint">${esc(fmtD(x.leftOn))}</div>` : `<span class="pill ok">Active</span>`}</td>
-      <td><div class="row" style="gap:6px;flex-wrap:nowrap">${acts.join("")}</div></td></tr>`;
-    const advRow = U.adv===x.id ? `<tr><td colspan="9"><div class="empform"><div class="full"><b>Advance · ${esc(empName(x))}</b> – still due now: <b>${rupee(x.adv&&x.adv.bal)}</b>${x.adv&&x.adv.lastYm?` <span class="hint">(${esc(ymLabel(x.adv.lastYm))} deduction already taken off)</span>`:""}</div>
-      <div class="field"><label for="advAmt">Amount ₹</label><input type="number" id="advAmt" min="0" step="1"></div>
-      <div class="row full"><button class="btn primary sm" type="button" data-act="advGive" data-id="${esc(x.id)}">Add advance given</button><button class="btn sm" type="button" data-act="advSet" data-id="${esc(x.id)}">Set amount still due</button><button class="btn sm" type="button" data-act="advClose">Cancel</button></div>
-      <div class="hint full">Each month the advance deduction in the salary sheet is taken off automatically when the month is marked Final. The payslip shows what is still due after that month.</div>
-      ${(x.adv&&x.adv.hist||[]).length? `<div class="hint full">History: ${(x.adv.hist).slice().reverse().map(h=>`${esc({give:"given",set:"set to",final:"recovered",reopen:"added back"}[h.t]||h.t)} ₹${Number(h.amt).toLocaleString("en-IN")}${h.ym?` (${esc(ymLabel(h.ym))})`:""} · ${esc(fmtD(h.at))}`).join(" · ")}</div>`:""}</div></td></tr>` : "";
-    return (U.edit===x.id ? row + `<tr><td colspan="9">${empForm(x)}</td></tr>` : row) + advRow; }).join("");
+      <td>${x.email? `<span class="em" style="max-width:210px" title="${esc(x.email)}">${esc(x.email)}</span>` : `<span class="hint">No email · print</span>`}<span class="sub2">${esc({en:"English",ta:"English + Tamil",hi:"English + Hindi"}[x.lang||"en"]||"English")}</span></td>
+      <td>${isLeft? `<span class="pill off">Left</span><span class="sub2">${esc(fmtD(x.leftOn))}</span>` : `<span class="pill ok">Active</span>`}</td>
+      <td class="actcell"><div class="acts">${acts.join("")}</div></td></tr>`; }).join("");
+  const editX = U.edit && U.edit!=="new" ? byId(U.edit) : null, advX = U.adv ? byId(U.adv) : null;
   body.innerHTML = `
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">${coSeg()}<div class="seg" role="group" aria-label="Show">${seg}</div></div>
-    <div class="row" style="margin-bottom:8px"><button class="btn primary sm" type="button" data-act="empNew">Add employee</button>
-      <button class="btn sm" type="button" data-act="dlDetails">Download Employee details (.xlsx)</button>
-      <label class="btn sm" style="cursor:pointer">Upload Employee details<input type="file" id="fMaster2" accept=".xlsx,.xls,.xlsm" hidden></label>
-      <span class="hint">People marked as left drop off next month's salary sheet; their past payslips stay in Records.</span></div>
-    ${U.msg? `<div class="notice info" style="margin:8px 0">${esc(U.msg)}</div>`:""}
+    <div class="headbar">${coSeg()}<div class="seg" role="group" aria-label="Show">${seg}</div></div>
+    <div class="toolbar" style="margin-bottom:6px"><button class="btn primary" type="button" data-act="empNew">Add employee</button>
+      <button class="btn" type="button" data-act="dlDetails">Download Employee details</button>
+      <label class="btn">Upload Employee details<input type="file" id="fMaster2" accept=".xlsx,.xls,.xlsm" hidden></label></div>
+    <p class="hint" style="margin:0 0 14px">People marked as left drop off next month's salary sheet; their past payslips stay in Records.</p>
+    ${U.msg? `<div class="notice info" style="margin:0 0 14px">${esc(U.msg)}</div>`:""}
     ${pendBox}
-    ${U.edit==="new"? empForm(null) : ""}
-    <div class="tablewrap"><table class="rev"><thead><tr><th>Name</th><th>Category</th><th>Pay type</th><th class="n">Salary</th><th class="n">Advance due</th><th>Email</th><th>Lang</th><th>Status</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="9" class="hint" style="padding:16px">${all.length? "No one in this list." : `No employees saved for ${esc(COMPANIES[co].name)} yet. Upload Employee details or a salary sheet, or add people here.`}</td></tr>`}</tbody></table></div>`;
+    ${U.edit==="new"? empForm(null) : editX? empForm(editX) : ""}${advX? advPanel(advX) : ""}
+    <div class="tablewrap"><table class="rev" style="min-width:1020px"><thead><tr><th>Name</th><th>Category · pay type</th><th class="n">Salary</th><th class="n">Advance due</th><th>Email · language</th><th>Status</th><th class="n">Actions</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="7" class="hint" style="padding:16px">${all.length? "No one in this list." : `No employees saved for ${esc(COMPANIES[co].name)} yet. Upload Employee details or a salary sheet, or add people here.`}</td></tr>`}</tbody></table></div>`;
+  if((editX || advX || U.edit==="new") && ui._scrollForm){ ui._scrollForm = false; const fEl = $("#empForm") || $("#advForm"); if(fEl) fEl.scrollIntoView({ block:"nearest", behavior:"smooth" }); }
 }
 async function advChange(id, kind){
   const co = state.company; const amt = +((($("#advAmt")||{}).value)||""); if(!(amt>=0) || ($("#advAmt").value==="")){ toast("Enter the amount.", true); return; }
@@ -690,7 +704,7 @@ async function saveEmp(id, d, logAction, msg){
 
 /* ---------------- Actions ---------------- */
 const ACTIONS = {
-  tab: t => { if(!isOwner() && (t.dataset.tab==="people" || t.dataset.tab==="company")) return; ui.tab = t.dataset.tab; ui.recMsg = ""; ui.clearLogAsk = false; renderTabs(); if(ui.tab==="records") loadRecords(); if(ui.tab==="employees"){ ui.emp.edit=null; ui.emp.msg=""; renderEmployees(); } if(ui.tab==="people") loadPeople(); if(ui.tab==="company") renderCompany(); window.scrollTo(0,0); },
+  tab: t => { if(!isOwner() && (t.dataset.tab==="people" || t.dataset.tab==="company")) return; ui.tab = t.dataset.tab; ui.recMsg = ""; ui.coMsg = ""; ui.clearLogAsk = false; renderTabs(); if(ui.tab==="records") loadRecords(); if(ui.tab==="employees"){ ui.emp.edit=null; ui.emp.msg=""; renderEmployees(); } if(ui.tab==="people") loadPeople(); if(ui.tab==="company") renderCompany(); window.scrollTo(0,0); },
   goRecords: () => ACTIONS.tab({dataset:{tab:"records"}}),
   signOut: () => DB.signOut(),
   finalAsk: () => { ui.finalAsk = true; renderGen(); },
@@ -838,15 +852,15 @@ const ACTIONS = {
     catch(e){ M.msg = "Could not make the print file: "+(e.message||e); }
     M.busy = false; renderRecords();
   },
-  pmTest: async t => { const co = t.dataset.co, cfg = payCfg(co); ui.coMsg = "Sending test email…"; renderCompany();
+  pmTest: async t => { const co = t.dataset.co, cfg = payCfg(co); coSay("pm:"+co, "Sending test email…"); renderCompany();
     try{ await callMailer(cfg.url, { token:payToken(co), to:cfg.replyTo, name:cfg.name, replyTo:cfg.replyTo, subject:`Payslip Desk test – ${COMPANIES[co].name}`, body:`This is a test from Payslip Desk, sent by ${me.email}. Payslip emails for ${COMPANIES[co].name} will come from this Gmail, with the sender name “${cfg.name}”.`, files:[] });
       ui.coMsg = `Test email sent to ${cfg.replyTo}. Check that it arrived from the right Gmail.`; }
     catch(e){ ui.coMsg = "Test failed: "+(e.message||e); } renderCompany(); },
   dlSalary: () => downloadSalarySheet(),
   dlDetails: () => downloadDetails(),
   empFilter: t => { ui.emp.filter = t.dataset.f; renderEmployees(); },
-  empNew: () => { ui.emp.edit = "new"; ui.emp.msg = ""; renderEmployees(); const n = $("#ef_name"); if(n) n.focus(); },
-  empEdit: t => { ui.emp.edit = t.dataset.id; ui.emp.msg = ""; renderEmployees(); },
+  empNew: () => { ui.emp.edit = "new"; ui.emp.adv = null; ui.emp.msg = ""; ui._scrollForm = true; renderEmployees(); const n = $("#ef_name"); if(n) n.focus({ preventScroll:true }); },
+  empEdit: t => { ui.emp.edit = t.dataset.id; ui.emp.adv = null; ui.emp.msg = ""; ui._scrollForm = true; renderEmployees(); },
   empCancel: () => { ui.emp.edit = null; renderEmployees(); },
   empSave: async t => {
     const co = state.company; const v = id => (($("#"+id)||{}).value||"").trim(); const isNew = !t.dataset.id;
@@ -864,7 +878,7 @@ const ACTIONS = {
     if(!isNew && !email){ await DB.set(`companies/${co}/employees/${id}`, { email:"" }).catch(()=>{}); if(cache.masters[co][id]) cache.masters[co][id].email = ""; }
     await saveEmp(id, d, isNew? "empAdd" : "empEdit", isNew? `Added ${name}.` : `Saved ${empName(cache.masters[co][id]||{id})}.`);
   },
-  advOpen: t => { ui.emp.adv = ui.emp.adv===t.dataset.id ? null : t.dataset.id; renderEmployees(); const a = $("#advAmt"); if(a) a.focus(); },
+  advOpen: t => { ui.emp.adv = ui.emp.adv===t.dataset.id ? null : t.dataset.id; ui.emp.edit = null; ui._scrollForm = true; renderEmployees(); const a = $("#advAmt"); if(a) a.focus({ preventScroll:true }); },
   advClose: () => { ui.emp.adv = null; renderEmployees(); },
   advGive: t => advChange(t.dataset.id, "give"),
   advSet: t => advChange(t.dataset.id, "set"),
@@ -878,7 +892,7 @@ const ACTIONS = {
   empDelete: async t => { if(!isOwner()) return; const co = state.company, id = t.dataset.id;
     if(ui.emp.delAsk!==id){ ui.emp.delAsk = id; renderEmployees(); return; } ui.emp.delAsk = null;
     const nm = empName(Object.assign({id}, cache.masters[co][id]));
-    try{ await DB.del(`companies/${co}/employees/${id}`); delete cache.masters[co][id]; state.parsed.master = cache.masters[co];
+    try{ await DB.del(`companies/${co}/employees/${id}`); delete cache.masters[co][id]; ui.emp.edit = null; state.parsed.master = cache.masters[co];
       DB.add("logs", { co, action:"empDelete", by:me.email, name:me.name, at:new Date().toISOString(), count:1 }).catch(()=>{}); ui.emp.msg = `Deleted ${nm} from the employee list. Past payslips stay in Records.`; }
     catch(e){ fail("Could not delete")(e); } renderEmployees(); renderTabs(); renderTplBox(); refresh(); },
   rateApprove: async t => { const co = state.company, id = t.dataset.id; const x = cache.masters[co][id]; const p = x && x.pendingRate; if(!p) return;
@@ -906,7 +920,7 @@ const ACTIONS = {
     catch(e){ ui.peopleMsg = "Could not save: "+(e.message||e); } loadPeople(); },
   rmUser: async t => { const em=t.dataset.email; if(ui.rmAsk!==em){ ui.rmAsk=em; renderPeople(); return; } ui.rmAsk=null;
     try{ await DB.del(`users/${em}`); ui.peopleMsg=`✓ Removed ${em}.`; }catch(e){ ui.peopleMsg = "Could not remove: "+(e.message||e); } loadPeople(); },
-  mailTest: async () => { ui.coMsg="Sending test email…"; renderCompany();
+  mailTest: async () => { coSay("arch", "Sending test email…"); renderCompany();
     try{ await sendMail(archiveTo(), "Payslip Desk test email", `This is a test from Payslip Desk, sent by ${me.email}. Archive emails will arrive like this.`, []); ui.coMsg=`Test email sent to ${archiveTo()}.`; }
     catch(e){ ui.coMsg="Test failed: "+(e.message||e); } renderCompany(); }
 };
@@ -921,13 +935,13 @@ document.addEventListener("submit", async ev => {
     try{ await DB.set(`users/${email}`, { role, companies, addedBy:me.email, addedAt:new Date().toISOString() }, false); ui.peopleMsg=`✓ Added ${email} as ${role}. They can now sign in with that Gmail.`; }
     catch(e){ ui.peopleMsg = "Could not add: "+(e.code==="permission-denied"?"only owners can add people.":(e.message||e)); }
     loadPeople(); return; }
-  if(f.dataset.coForm){ ev.preventDefault(); const co=f.dataset.coForm; const d={}; CO_FIELDS.forEach(([k])=> d[k]=f.elements[k].value.trim());
+  if(f.dataset.coForm){ ev.preventDefault(); const co=f.dataset.coForm; ui.coAt = "co:"+co; const d={}; CO_FIELDS.forEach(([k])=> d[k]=f.elements[k].value.trim());
     try{ await DB.set(`companies/${co}`, d); Object.assign(COMPANIES[co], d); ui.coMsg=`Saved ${d.name}. New payslips will use these details.`; renderSetup(); renderGen(); }
     catch(e){ ui.coMsg="Could not save: "+(e.message||e); } renderCompany(); return; }
-  if(f.id==="mailerForm"){ ev.preventDefault(); const d={ to:$("#mailTo").value.trim().toLowerCase(), url:$("#mailUrl").value.trim(), token:$("#mailTok").value.trim() };
+  if(f.id==="mailerForm"){ ev.preventDefault(); ui.coAt = "arch"; const d={ to:$("#mailTo").value.trim().toLowerCase(), url:$("#mailUrl").value.trim(), token:$("#mailTok").value.trim() };
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.to)){ ui.coMsg="Enter a full email address for archives."; renderCompany(); return; }
     try{ await DB.set("config/mailer", d); Object.assign(cache.mailer, d); ui.coMsg="Archive email settings saved."; }catch(e){ ui.coMsg="Could not save: "+(e.message||e); } renderCompany(); return; }
-  if(f.dataset.pmForm){ ev.preventDefault(); const co=f.dataset.pmForm; const g = k => f.elements[k].value.trim();
+  if(f.dataset.pmForm){ ev.preventDefault(); const co=f.dataset.pmForm; ui.coAt = "pm:"+co; const g = k => f.elements[k].value.trim();
     const d = { url:g("url"), name:g("name"), replyTo:g("replyTo").toLowerCase(), dispute:g("dispute").toLowerCase() }; const token = g("token");
     if(d.url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(d.url)){ ui.coMsg="The mailer URL should start with https://script.google.com/"; renderCompany(); return; }
     for(const k of ["replyTo","dispute"]) if(d[k] && !EMAIL_RE.test(d[k])){ ui.coMsg=`Enter a full email address for “${k==="replyTo"?"Replies go to":"Email for questions"}”.`; renderCompany(); return; }
